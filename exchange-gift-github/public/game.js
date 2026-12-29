@@ -147,8 +147,9 @@ function adminStrip({ game }, ui, actions) {
       h('div', { class: 'strip-buttons' },
         game.phase === 'done' && h('a', { class: 'button', href: '#danh-sach' }, 'Xem danh sách tặng - nhận'),
         game.phase === 'order' && h('button', { type: 'button', class: 'button-line', disabled: ui.sending, onclick: () => actions.send('/api/game/order') }, 'Random lại'),
-        h('button', { type: 'button', class: strong ? 'button' : 'button-line', disabled: ui.sending || tooFew, onclick }, label))),
-    game.phase !== 'done' && h('button', { type: 'button', class: 'link', disabled: ui.sending, onclick: actions.askRestart }, 'Bắt đầu lại trò chơi'),
+        h('button', { type: 'button', class: strong ? 'button' : 'button-line', disabled: ui.sending || tooFew, onclick }, label),
+        game.phase !== 'done' && h('button', { type: 'button', class: 'button-line', disabled: ui.sending, onclick: actions.askRestart }, 'Bắt đầu lại'),
+        h('button', { type: 'button', class: 'button-line', disabled: ui.sending, onclick: actions.askClose }, 'Đóng trò chơi'))),
     game.phase === 'order' && h('ol', { class: 'whole-order' }, game.order.map((name, i) => h('li', null, h('b', null, i + 1), h('span', null, name)))));
 }
 
@@ -364,6 +365,12 @@ export function gameActions({ ui, getState, redraw, send, openDialog, seconds })
       const { id } = getState().game;
       ask('Bắt đầu lại trò chơi?', 'Ma trận, thứ tự chọn món và hạng của ván này bị xóa. Mọi người xếp ma trận lại từ đầu. Kết quả ghép cặp tặng quà vẫn giữ nguyên.',
         'Bắt đầu lại', 'Giữ ván này', () => send('/api/game/start', { replace: id }));
+    },
+
+    askClose() {
+      const { id, phase } = getState().game;
+      ask('Đóng trò chơi?', `Trò chơi biến mất khỏi màn hình của mọi người cho tới khi bạn bấm "Bắt đầu trò chơi". ${phase === 'done' ? 'Bảng xếp hạng và thứ tự đổi quà bị xóa.' : 'Ván đang chơi bị xóa.'} Kết quả ghép cặp vẫn giữ nguyên.`,
+        'Đóng trò chơi', 'Giữ lại', () => send('/api/game/close', { id }));
     },
   };
 }

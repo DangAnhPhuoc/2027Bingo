@@ -7,8 +7,9 @@ import { shuffle } from './pairing.js';
 export const TURN_MS = 60_000;
 
 /** phase: arrange (xếp ma trận) → order (đã có thứ tự) → play (đang ăn) → done (đã có bảng xếp hạng). */
-export const newGame = () => ({
+export const newGame = ({ restarted = false } = {}) => ({
   id: randomUUID(),
+  restarted, // thay cho một ván đang chơi dở
   phase: 'arrange',
   boards: {}, // id người chơi → 25 số thứ tự món
   confirmed: [],
@@ -92,7 +93,7 @@ export function viewGame(game, { id: me, admin }, names, now) {
     mine: { board: game.boards[me] ?? null, confirmed: game.confirmed.includes(me), out: game.out.includes(me), rank: ranks[me] ?? null },
   };
 
-  if (phase === 'arrange') return { ...view, waiting: people([...names.keys()].filter((id) => !game.confirmed.includes(id))) };
+  if (phase === 'arrange') return { ...view, restarted: Boolean(game.restarted), waiting: people([...names.keys()].filter((id) => !game.confirmed.includes(id))) };
 
   if (phase === 'order') {
     return {

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
-import { createApp } from '../lib/app.js';
+import { createApp } from './harness.js';
 import { NAMES, sampleRows, workbook } from './helpers.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'exchange-gift-game-'));
@@ -173,16 +173,12 @@ test('ăn đúng lượt, tạm dừng, hết giờ thì máy chọn', async () 
   await until(() => screens[players.indexOf(second)].last().game.last?.auto, 'màn hình báo máy vừa chọn');
 });
 
-test('khởi động lại giữa ván: tạm dừng, đăng nhập lại rồi chơi tiếp', async () => {
-  await stop();
-  await Promise.all([adminScreen, ...screens].map((s) => s.done));
+test('không ai mở web một lúc lâu: lần hỏi kế tiếp chọn giúp đủ các lượt đã quá giờ', async () => {
+  await Promise.all([adminScreen, ...screens].map((s) => s.done).concat(stop()));
   await start();
-  await wait(TURN + 900);
-  assert.equal(saved().game.eaten.length, 2, 'không tự chơi khi chưa ai đăng nhập lại');
+  await wait((TURN + 600) * 3);
   await loginAll();
-  const { game } = (await admin.get('/api/state')).data;
-  assert.deepEqual([game.paused, game.remaining], [true, TURN]);
-  assert.equal((await admin.post('/api/game/pause', { paused: false })).status, 200);
+  assert.ok(saved().game.eaten.length >= 4, String(saved().game.eaten.length));
 });
 
 test('chơi tới khi đủ bảng xếp hạng, rồi danh sách tặng - nhận xếp theo lượt', async () => {
@@ -223,6 +219,19 @@ test('ván mới thay bảng xếp hạng cũ; ghép lại không làm mất vá
   assert.deepEqual([next.status, next.data.game.restarted], [200, false], 'chơi ván mới khi ván cũ đã xong thì không phải bắt đầu lại');
   assert.notEqual(saved().game.id, old);
   assert.equal((await admin.get('/api/pairs')).data.byTurn, false);
+});
+
+test('admin đóng trò chơi: không ai thấy trò chơi cho tới khi bắt đầu lại', async () => {
+  const [an] = players;
+  const { id } = saved().game;
+  const { pairing } = saved();
+  assert.equal((await an.post('/api/game/close', { id })).status, 403, 'player không đóng được');
+  assert.equal((await admin.post('/api/game/close', { id: 'van-cu' })).status, 409);
+  const res = await admin.post('/api/game/close', { id });
+  assert.deepEqual([res.status, res.data.game], [200, null]);
+  assert.equal((await an.get('/api/state')).data.game, null);
+  assert.deepEqual([saved().game, saved().pairing], [null, pairing]);
+  assert.equal((await admin.post('/api/game/start')).status, 200);
 });
 
 test('import lại: chỉ đổi wishlist thì giữ ván chơi, đổi danh sách người thì xóa', async () => {

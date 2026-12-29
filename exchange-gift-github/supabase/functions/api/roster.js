@@ -1,7 +1,7 @@
 // Danh sách người chơi: đọc từ Excel, tìm lỗi, so với danh sách đang dùng.
 import { readFirstSheet, writeWorkbook, XlsxError } from './xlsx.js';
 
-const COLUMNS = ['id', 'name', 'password', 'wishlist', 'receiver_ids', 'message'];
+const COLUMNS = ['id', 'name', 'password', 'wishlist', 'đôi lời', 'receiver_ids'];
 const REQUIRED_COLUMNS = ['id', 'name', 'password'];
 const MAX_PLAYERS = 500;
 
@@ -9,6 +9,10 @@ const MAX_PLAYERS = 500;
 export const idKey = (id) => id.trim().normalize('NFC').toUpperCase();
 
 const clean = (s) => s.normalize('NFC').replace(/\r\n?/g, '\n').trim();
+
+/** Tên cột không phân biệt hoa thường, dấu và khoảng trắng: "Đôi lời", "doi_loi", "Đôi lời từ", "message", "Lời nhắn" là một cột. */
+const columnKey = (s) => s.trim().toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd')
+  .replace(/[\s_]+/g, '_').replace(/^(doi_loi_tu|message|loi_nhan)$/, 'doi_loi');
 
 export const splitIds = (text) => {
   const ids = new Map();
@@ -34,7 +38,8 @@ export function readRoster(buf) {
   const [header, ...body] = filled;
   if (!header) return { ...result, fileErrors: ['Sheet đầu tiên đang trống.'] };
 
-  const at = Object.fromEntries(COLUMNS.map((name) => [name, header.cells.findIndex((c) => c.text.trim().toLowerCase() === name)]));
+  const heads = header.cells.map((c) => columnKey(c.text));
+  const at = Object.fromEntries(COLUMNS.map((name) => [name, heads.indexOf(columnKey(name))]));
   const missing = REQUIRED_COLUMNS.filter((name) => at[name] < 0);
   if (missing.length) {
     return { ...result, fileErrors: [`Dòng ${header.line} thiếu cột ${missing.join(', ')}. Dòng tiêu đề cần có: ${COLUMNS.join(', ')}.`] };
@@ -81,7 +86,7 @@ export function readRoster(buf) {
 
     const row = { line, id: value.id, name: value.name };
     if (errors.length) result.rowErrors.push({ ...row, message: errors.join('. ') });
-    else result.players.push({ ...row, password: value.password, wishlist: value.wishlist, receiverIds, message: value.message });
+    else result.players.push({ ...row, password: value.password, wishlist: value.wishlist, message: value['đôi lời'], receiverIds });
   }
 
   result.total = rows.length;
@@ -112,8 +117,8 @@ export async function diffRoster(current, next, samePassword) {
     if (o.name !== p.name) add(p.name, 'name', o.name, p.name);
     if (!same[i]) add(p.name, 'password', 'Không hiển thị', 'Không hiển thị');
     if (o.wishlist !== p.wishlist) add(p.name, 'wishlist', o.wishlist, p.wishlist);
-    // Danh sách import trước khi có cột message thì chưa có trường này
-    if ((o.message ?? '') !== p.message) add(p.name, 'message', o.message, p.message);
+    // Danh sách lưu từ trước khi có cột này thì chưa có `message`
+    if ((o.message ?? '') !== p.message) add(p.name, 'đôi lời', o.message, p.message);
     const ids = (list) => list.map(idKey).sort().join();
     if (ids(o.receiverIds) !== ids(p.receiverIds)) add(p.name, 'receiver_ids', o.receiverIds.join(', '), p.receiverIds.join(', '), true);
   });
@@ -127,7 +132,7 @@ export function templateWorkbook() {
     {
       name: 'Danh sách',
       rows: [COLUMNS],
-      widths: [10, 24, 18, 44, 20, 44],
+      widths: [10, 24, 18, 44, 44, 20],
     },
     {
       name: 'Hướng dẫn',
@@ -137,6 +142,7 @@ export function templateWorkbook() {
         ['name', 'Bắt buộc. Tên hiện trên web và trong ô chọn tên khi đăng nhập.', 'Bình'],
         ['password', 'Bắt buộc. Mỗi người một password riêng.', 'tet2027-binh'],
         ['wishlist', 'Có thể để trống. Mỗi món một dòng, bấm Alt + Enter để xuống dòng trong ô. Có thể dán link.', 'Tai nghe\nhttps://example.com/tai-nghe'],
+        ['đôi lời', 'Có thể để trống. Lời nhắn của người này, hiện dưới wishlist cho người sẽ tặng quà cho họ.', 'Mình thích màu xanh, cảm ơn bạn nhé!'],
         ['receiver_ids', 'Chỉ điền cho player đặc biệt: các id mà người này được phép tặng, cách nhau bằng dấu phẩy. Player thường để trống.', 'P03, P04'],
         ['message', 'Có thể để trống. Đôi lời gửi người sẽ tặng quà cho mình, hiện dưới wishlist.', 'Cảm ơn cậu đã tặng tớ!'],
       ],

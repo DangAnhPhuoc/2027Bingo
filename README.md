@@ -44,7 +44,7 @@ Admin chỉ quản lý, không đổi quà và không chơi. Admin muốn chơi 
    | `password` | Bắt buộc |
    | `wishlist` | Có thể để trống, mỗi món một dòng |
    | `receiver_ids` | Thường để trống. Chỉ điền khi người này chỉ được tặng một số id |
-   | `message` | Có thể để trống. Đôi lời gửi người sẽ tặng quà cho mình, hiện dưới wishlist |
+   | `đôi lời` | Có thể để trống. Đôi lời gửi người sẽ tặng quà cho mình, hiện dưới wishlist. Tên cột `message` cũng được |
 
 3. Bấm **Import Excel**, chọn file, rồi **Xác nhận**.
 4. Bấm **Ghép cặp**, rồi báo mọi người vào random.
@@ -58,7 +58,8 @@ Admin chỉ quản lý, không đổi quà và không chơi. Admin muốn chơi 
 Lưu ý:
 
 - Muốn thêm hoặc bớt người thì sửa file Excel rồi import lại, file mới thay cả danh sách. Việc này xóa kết quả ghép cặp và trò chơi, web hỏi trước khi xóa.
-- Đổi password Admin bằng nút **Đổi password** ở trang chính.
+- Đổi password Admin bằng nút **Đổi password Admin** ở trang chính.
+- Web có nhạc nền và âm thanh, bấm nút loa ở góc trên để tắt hoặc bật.
 - Không đưa file Excel lên GitHub.
 
 ## Cài đặt và sửa code

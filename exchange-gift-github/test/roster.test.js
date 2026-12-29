@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { deflateRawSync } from 'node:zlib';
-import { diffRoster, readRoster, templateWorkbook } from '../lib/roster.js';
-import { readFirstSheet, writeWorkbook, XlsxError } from '../lib/xlsx.js';
+import { diffRoster, readRoster, templateWorkbook } from '../supabase/functions/api/roster.js';
+import { readFirstSheet, writeWorkbook, XlsxError } from '../supabase/functions/api/xlsx.js';
 import { HEADER, sampleRows, workbook } from './helpers.js';
 
 const errorsOf = (rows) => Object.fromEntries(readRoster(workbook(rows)).rowErrors.map((e) => [e.line, e.message]));
@@ -116,4 +116,13 @@ test('file mẫu có đủ cột và chưa có người chơi', () => {
   const buf = templateWorkbook();
   assert.deepEqual(readFirstSheet(buf)[0].cells.map((c) => c.text), HEADER);
   assert.match(readRoster(buf).fileErrors[0], /chưa có người chơi nào/);
+});
+
+test('cột đôi lời: nhận cả tên cột message, đổi lời nhắn thì không phải ghép lại', async () => {
+  const read = (rows, header) => readRoster(workbook(rows, header)).players;
+  const current = read(sampleRows());
+  const rows = sampleRows({ edit: (r) => (r[0] === 'P02' ? r.with(4, ' Cảm ơn cậu\nđã tặng tớ! ') : r) });
+  for (const name of ['đôi lời', 'message', 'Lời nhắn']) assert.equal(read(rows, HEADER.with(4, name))[1].message, 'Cảm ơn cậu\nđã tặng tớ!');
+  const old = current.map(({ message, ...p }) => (p.id === 'P02' ? p : { ...p, message }));
+  assert.deepEqual((await diffRoster(old, read(rows), async () => true)).map((c) => [c.name, c.field, c.repair]), [['Bình', 'đôi lời', false]]);
 });

@@ -121,7 +121,7 @@ function createRoutes(store, adminPassword, turnMs) {
       total: roster.total,
       fileErrors: roster.fileErrors,
       rowErrors: roster.rowErrors,
-      rows: roster.players.map((p) => ({ line: p.line, id: p.id, name: p.name, wishlist: p.wishlist, receiverIds: p.receiverIds.join(', '), message: p.message })),
+      rows: roster.players.map((p) => ({ line: p.line, id: p.id, name: p.name, wishlist: p.wishlist, message: p.message, receiverIds: p.receiverIds.join(', ') })),
       changes,
       paired: Boolean(pairing),
       viewed: viewedCount(),
@@ -231,15 +231,11 @@ function createRoutes(store, adminPassword, turnMs) {
       };
     },
 
-    /** `restart` là id của ván admin đang thấy: bỏ ván đó dù đang chơi dở và mở ván mới. */
-    'POST /api/game/start': play(needAdmin, (game, me, { again, restart }) => {
-      if (restart !== undefined) {
-        if (!game || game.id !== restart) fail(409, 'Trò chơi vừa chuyển sang ván khác.');
-        return newGame();
-      }
+    /** Mở ván đầu, hoặc thay ván đang có bằng ván mới. `replace` là id của ván mà admin đã xác nhận bỏ. */
+    'POST /api/game/start': play(needAdmin, (game, me, { replace }) => {
       if (!store.state.pairing) fail(409, 'Ghép cặp trước rồi hãy bắt đầu trò chơi.');
-      if (game && !(game.phase === 'done' && again === true)) fail(409, 'Trò chơi đã bắt đầu rồi.');
-      return newGame();
+      if (game && replace !== game.id) fail(409, 'Trò chơi đã bắt đầu rồi.');
+      return newGame({ restarted: Boolean(game) && game.phase !== 'done' });
     }),
 
     /** Ẩn trò chơi khỏi mọi người cho tới khi admin bấm bắt đầu lần nữa. `id` là ván admin đang thấy. */
