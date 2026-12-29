@@ -13,6 +13,7 @@ const MAX_XLSX = 5 * 1024 * 1024;
 const ADMIN = 0;
 // Món gửi lên đúng giây cuối vẫn kịp tới máy chủ trước khi máy chọn giúp
 const GRACE = 600;
+const MIN_ADMIN_PASSWORD = 8;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 class HttpError extends Error {
@@ -32,7 +33,18 @@ function createRoutes(store, adminPassword, turnMs) {
     remove(token) {
       if (sessions.find(token) !== null) store.save({ sessions: Object.fromEntries(live().filter(([k]) => k !== tokenKey(token))) });
     },
+    /** Đăng xuất các phiên Admin khác, giữ phiên đang dùng. */
+    removeOtherAdmins(token) { store.save({ sessions: Object.fromEntries(live().filter(([k, s]) => s.playerId !== ADMIN || k === tokenKey(token))) }); },
     removePlayers(ids) { store.save({ sessions: Object.fromEntries(live().filter(([, s]) => !ids.has(s.playerId))) }); },
+  };
+
+  /**
+   * Password đổi trên web được lưu dạng băm trong database, kèm dấu của secret ADMIN_PASSWORD lúc đổi.
+   * Đặt secret khác đi thì password trên web hết hiệu lực, nên quên password vẫn lấy lại được.
+   */
+  const isAdminPassword = async (password) => {
+    const own = store.state.adminPassword;
+    return own && await checkPassword(adminPassword, own.secret) ? checkPassword(password, own) : sameSecret(password, adminPassword);
   };
 
   const find = (id) => store.state.players.find((p) => idKey(p.id) === idKey(id));
@@ -135,7 +147,7 @@ function createRoutes(store, adminPassword, turnMs) {
       const { admin, id, password } = await readJson(req);
       if (admin === true) {
         if (!adminPassword) fail(503, 'Chưa đặt password Admin trên máy chủ.');
-        if (typeof password !== 'string' || !sameSecret(password, adminPassword)) {
+        if (typeof password !== 'string' || !(await isAdminPassword(password))) {
           await wait(1000); // làm chậm việc dò password
           fail(401, 'Sai password, bạn nhập lại nhé', { field: 'password' });
         }
@@ -150,6 +162,23 @@ function createRoutes(store, adminPassword, turnMs) {
 
     'POST /api/logout': (req, res) => {
       sessions.remove(token(req));
+      return { ok: true };
+    },
+
+    'POST /api/admin/password': async (req) => {
+      const { current, next } = await readJson(req);
+      needAdmin(req);
+      // Chưa đặt secret thì không ai đăng nhập Admin được
+      if (!adminPassword) fail(503, 'Chưa đặt password Admin trên máy chủ.');
+      if (typeof current !== 'string' || !(await isAdminPassword(current))) {
+        await wait(1000);
+        fail(422, 'Password hiện tại không đúng', { field: 'current' });
+      }
+      if (typeof next !== 'string' || next.normalize('NFC').trim().length < MIN_ADMIN_PASSWORD) {
+        fail(422, `Password mới cần ít nhất ${MIN_ADMIN_PASSWORD} ký tự`, { field: 'next' });
+      }
+      commit({ adminPassword: { ...await hashPassword(next), secret: await hashPassword(adminPassword) } });
+      sessions.removeOtherAdmins(token(req));
       return { ok: true };
     },
 

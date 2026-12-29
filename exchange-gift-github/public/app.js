@@ -293,6 +293,7 @@ function adminScreen() {
           state.paired && h('button', { type: 'button', class: 'button-line', onclick: () => againDialog(pair(true)) }, 'Ghép lại'),
           h('button', { type: 'button', class: state.total ? 'button-line' : 'button wide', onclick: picker.open }, 'Import Excel'),
           !state.total && h('button', { type: 'button', class: 'link', onclick: downloadTemplate }, 'Tải file mẫu'),
+          h('button', { type: 'button', class: 'link', onclick: passwordDialog }, 'Đổi password'),
           picker.input),
         slot.el,
         state.paired && h('section', { class: 'game-start', 'aria-labelledby': 'game-title' },
@@ -328,6 +329,36 @@ function againDialog(pairAgain) {
         await pairAgain(button);
       } }, 'Ghép lại'),
       h('button', { type: 'button', class: 'button-line', autofocus: true, onclick: () => dialog.close() }, 'Giữ kết quả cũ'))));
+}
+
+function passwordDialog() {
+  const input = (id, label, autocomplete) => field({ id, label, control: h('input', { class: 'input', type: 'password', autocomplete }) });
+  const current = input('current-password', 'Password hiện tại', 'current-password');
+  const next = input('new-password', 'Password mới (ít nhất 8 ký tự)', 'new-password');
+  const again = input('repeat-password', 'Nhập lại password mới', 'new-password');
+  const problem = warningSlot();
+  const submit = h('button', { class: 'button' }, 'Đổi password');
+
+  const dialog = openDialog({ 'aria-labelledby': 'password-title' }, h('form', { class: 'inside', novalidate: true, onsubmit: (e) => {
+    e.preventDefault();
+    for (const f of [current, next, again]) f.error('');
+    problem.show('');
+    if (!current.control.value) return current.error('Bạn nhập password hiện tại nhé');
+    if (next.control.value.trim().length < 8) return next.error('Password mới cần ít nhất 8 ký tự');
+    if (again.control.value !== next.control.value) return again.error('Hai lần nhập chưa giống nhau');
+    whileBusy(submit, () => guard((text, err) => {
+      const wrong = { current, next }[err.data.field];
+      if (wrong) wrong.error(text); else problem.show(text);
+    }, async () => {
+      await api('POST', '/api/admin/password', { json: { current: current.control.value, next: next.control.value } });
+      dialog.close();
+      notice = 'Đã đổi password Admin.';
+      await goHome();
+    }));
+  } },
+  h('div', { class: 'text' }, h('h2', { id: 'password-title' }, 'Đổi password Admin')),
+  current.el, next.el, again.el, problem.el,
+  h('div', { class: 'buttons' }, submit, h('button', { type: 'button', class: 'button-line', onclick: () => dialog.close() }, 'Hủy'))));
 }
 
 function stuckDialog({ reasons: [why, how], kept }) {

@@ -21,7 +21,7 @@ Nếu dùng tên miền riêng thì đặt thêm secret `ALLOWED_ORIGIN=https://
 
 ## Tài khoản Admin
 
-Admin là tài khoản có sẵn, không nằm trong file Excel. Admin import danh sách, ghép cặp, xem danh sách tặng - nhận và điều khiển trò chơi. Admin không đổi quà, không chơi, không xem được ma trận của ai. Muốn đổi password thì đặt lại secret `ADMIN_PASSWORD`.
+Admin là tài khoản có sẵn, không nằm trong file Excel. Admin import danh sách, ghép cặp, xem danh sách tặng - nhận và điều khiển trò chơi. Admin không đổi quà, không chơi, không xem được ma trận của ai. Đổi password bằng nút **Đổi password** ở trang chính (ít nhất 8 ký tự), các máy khác đang đăng nhập Admin sẽ bị đăng xuất. Quên password thì đặt secret `ADMIN_PASSWORD` thành một giá trị **khác** giá trị cũ rồi đăng nhập bằng giá trị đó.
 
 ## Lần đầu mở web
 
