@@ -44,6 +44,7 @@ Admin chỉ quản lý, không đổi quà và không chơi. Admin muốn chơi 
    | `password` | Bắt buộc |
    | `wishlist` | Có thể để trống, mỗi món một dòng |
    | `receiver_ids` | Thường để trống. Chỉ điền khi người này chỉ được tặng một số id |
+   | `message` | Có thể để trống. Đôi lời gửi người sẽ tặng quà cho mình, hiện dưới wishlist |
 
 3. Bấm **Import Excel**, chọn file, rồi **Xác nhận**.
 4. Bấm **Ghép cặp**, rồi báo mọi người vào random.

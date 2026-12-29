@@ -70,7 +70,7 @@ function createRoutes(store, adminPassword, turnMs) {
 
   const resultFor = (me) => {
     const receiver = find(store.state.pairing.pairs[me.id]);
-    return { name: receiver.name, wishlist: receiver.wishlist };
+    return { name: receiver.name, wishlist: receiver.wishlist, message: receiver.message ?? '' };
   };
 
   /** Tên hiện trên web. Hai người trùng tên thì kèm id. */
@@ -121,7 +121,7 @@ function createRoutes(store, adminPassword, turnMs) {
       total: roster.total,
       fileErrors: roster.fileErrors,
       rowErrors: roster.rowErrors,
-      rows: roster.players.map((p) => ({ line: p.line, id: p.id, name: p.name, wishlist: p.wishlist, receiverIds: p.receiverIds.join(', ') })),
+      rows: roster.players.map((p) => ({ line: p.line, id: p.id, name: p.name, wishlist: p.wishlist, receiverIds: p.receiverIds.join(', '), message: p.message })),
       changes,
       paired: Boolean(pairing),
       viewed: viewedCount(),

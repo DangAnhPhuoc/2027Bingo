@@ -1,7 +1,7 @@
 // Danh sách người chơi: đọc từ Excel, tìm lỗi, so với danh sách đang dùng.
 import { readFirstSheet, writeWorkbook, XlsxError } from './xlsx.js';
 
-const COLUMNS = ['id', 'name', 'password', 'wishlist', 'receiver_ids'];
+const COLUMNS = ['id', 'name', 'password', 'wishlist', 'receiver_ids', 'message'];
 const REQUIRED_COLUMNS = ['id', 'name', 'password'];
 const MAX_PLAYERS = 500;
 
@@ -81,7 +81,7 @@ export function readRoster(buf) {
 
     const row = { line, id: value.id, name: value.name };
     if (errors.length) result.rowErrors.push({ ...row, message: errors.join('. ') });
-    else result.players.push({ ...row, password: value.password, wishlist: value.wishlist, receiverIds });
+    else result.players.push({ ...row, password: value.password, wishlist: value.wishlist, receiverIds, message: value.message });
   }
 
   result.total = rows.length;
@@ -112,6 +112,8 @@ export async function diffRoster(current, next, samePassword) {
     if (o.name !== p.name) add(p.name, 'name', o.name, p.name);
     if (!same[i]) add(p.name, 'password', 'Không hiển thị', 'Không hiển thị');
     if (o.wishlist !== p.wishlist) add(p.name, 'wishlist', o.wishlist, p.wishlist);
+    // Danh sách import trước khi có cột message thì chưa có trường này
+    if ((o.message ?? '') !== p.message) add(p.name, 'message', o.message, p.message);
     const ids = (list) => list.map(idKey).sort().join();
     if (ids(o.receiverIds) !== ids(p.receiverIds)) add(p.name, 'receiver_ids', o.receiverIds.join(', '), p.receiverIds.join(', '), true);
   });
@@ -125,7 +127,7 @@ export function templateWorkbook() {
     {
       name: 'Danh sách',
       rows: [COLUMNS],
-      widths: [10, 24, 18, 44, 20],
+      widths: [10, 24, 18, 44, 20, 44],
     },
     {
       name: 'Hướng dẫn',
@@ -136,6 +138,7 @@ export function templateWorkbook() {
         ['password', 'Bắt buộc. Mỗi người một password riêng.', 'tet2027-binh'],
         ['wishlist', 'Có thể để trống. Mỗi món một dòng, bấm Alt + Enter để xuống dòng trong ô. Có thể dán link.', 'Tai nghe\nhttps://example.com/tai-nghe'],
         ['receiver_ids', 'Chỉ điền cho player đặc biệt: các id mà người này được phép tặng, cách nhau bằng dấu phẩy. Player thường để trống.', 'P03, P04'],
+        ['message', 'Có thể để trống. Đôi lời gửi người sẽ tặng quà cho mình, hiện dưới wishlist.', 'Cảm ơn cậu đã tặng tớ!'],
       ],
       widths: [16, 70, 34],
     },

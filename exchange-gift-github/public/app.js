@@ -125,7 +125,7 @@ function nameSize(name) {
   return longest <= 8 && name.length <= 14 ? 'name medium' : 'name long';
 }
 
-function resultCard({ name, wishlist }) {
+function resultCard({ name, wishlist, message }) {
   const items = wishlist.split('\n').map((line) => line.replace(/^[-•*]\s+/, '').trim()).filter(Boolean);
   return h('div', { class: 'tall result' },
     heading(h('span', { class: 'lead' }, 'Bạn sẽ tặng quà cho'), ' ', h('span', { class: nameSize(name) }, name)),
@@ -133,7 +133,10 @@ function resultCard({ name, wishlist }) {
       h('h2', null, `Wishlist của ${name}`),
       items.length
         ? h('ul', null, items.map((item) => h('li', null, withLinks(item))))
-        : h('p', null, `${name} chưa ghi wishlist, bạn tự chọn quà nhé.`)));
+        : h('p', null, `${name} chưa ghi wishlist, bạn tự chọn quà nhé.`)),
+    message && h('section', { class: 'wish note' },
+      h('h2', null, `Đôi lời từ ${name}`),
+      h('p', null, withLinks(message))));
 }
 
 // ---------- đăng nhập ----------
@@ -495,7 +498,7 @@ function firstView({ total, rows }, confirm, chooseAgain) {
 function rowsSection(title, rows, limit) {
   const line = (r) => h('tr', null,
     h('td', null, r.line), h('td', null, r.id), h('th', { scope: 'row' }, r.name), h('td', null, 'Đã có'),
-    h('td', { class: 'free' }, r.wishlist), h('td', null, r.receiverIds));
+    h('td', { class: 'free' }, r.wishlist), h('td', null, r.receiverIds), h('td', { class: 'free' }, r.message));
   const body = h('tbody', null, rows.slice(0, limit).map(line));
   const rest = rows.slice(limit);
   const more = rest.length > 0 && h('button', { type: 'button', class: 'link', onclick: () => {
@@ -505,7 +508,7 @@ function rowsSection(title, rows, limit) {
   return h('section', null,
     h('h2', null, title),
     h('div', { class: 'scroll' }, h('table', { class: 'table wide-table' },
-      headRow('Dòng', 'id', 'name', 'password', 'wishlist', 'receiver_ids'), body)),
+      headRow('Dòng', 'id', 'name', 'password', 'wishlist', 'receiver_ids', 'message'), body)),
     more);
 }
 

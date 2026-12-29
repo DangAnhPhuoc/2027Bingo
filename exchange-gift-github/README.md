@@ -58,6 +58,7 @@ Web đọc sheet đầu tiên. Dòng đầu là tên cột. Ai có trong file c�
 | `password` | Bắt buộc |
 | `wishlist` | Có thể để trống. Mỗi món một dòng, bấm Alt + Enter để xuống dòng trong ô. Dán link được |
 | `receiver_ids` | Chỉ điền cho player đặc biệt: các id mà người này được phép tặng, ví dụ `P03, P04` |
+| `message` | Có thể để trống. Đôi lời gửi người sẽ tặng quà cho mình, hiện dưới wishlist |
 
 File cũ còn cột `role` vẫn import được, web bỏ qua cột này.
 

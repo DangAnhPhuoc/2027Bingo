@@ -12,7 +12,7 @@ test('đọc đúng 20 người, giữ dấu tiếng Việt, xuống dòng và k
   const { players, total, rowErrors, fileErrors } = readRoster(workbook(rows));
   assert.equal(total, 20);
   assert.deepEqual([rowErrors, fileErrors], [[], []]);
-  assert.deepEqual(players[1], { line: 3, id: 'P02', name: 'Bình', password: 'thu-p02', wishlist: 'Quà của Bình\nhttps://example.com/P02', receiverIds: ['P03', 'P04'] });
+  assert.deepEqual(players[1], { line: 3, id: 'P02', name: 'Bình', password: 'thu-p02', wishlist: 'Quà của Bình\nhttps://example.com/P02', receiverIds: ['P03', 'P04'], message: '' });
   assert.equal(players[4].wishlist, '<b>Sách</b> & "bút"');
 });
 
@@ -46,7 +46,7 @@ test('lỗi của cả file', () => {
 test('cột đổi thứ tự, viết hoa, thiếu cột không bắt buộc, còn cột role cũ vẫn đọc được', () => {
   const { players, rowErrors } = readRoster(workbook([['admin', 'a', 'An', 'P01'], ['', 'b', 'Bình', 'P02']], ['Role', ' PASSWORD ', 'Name', 'ID']));
   assert.deepEqual(rowErrors, []);
-  assert.deepEqual(players.map(({ line, ...p }) => p), [{ id: 'P01', name: 'An', password: 'a', wishlist: '', receiverIds: [] }, { id: 'P02', name: 'Bình', password: 'b', wishlist: '', receiverIds: [] }]);
+  assert.deepEqual(players.map(({ line, ...p }) => p), [{ id: 'P01', name: 'An', password: 'a', wishlist: '', receiverIds: [], message: '' }, { id: 'P02', name: 'Bình', password: 'b', wishlist: '', receiverIds: [], message: '' }]);
 });
 
 test('ô ở cột quá xa bị bỏ qua, không làm hết bộ nhớ', () => {
@@ -101,4 +101,13 @@ test('file mẫu có đủ cột và chưa có người chơi', () => {
   const buf = templateWorkbook();
   assert.deepEqual(readFirstSheet(buf)[0].cells.map((c) => c.text), HEADER);
   assert.match(readRoster(buf).fileErrors[0], /chưa có người chơi nào/);
+});
+
+test('cột message: đọc được, đổi message thì không phải ghép lại', async () => {
+  const read = (rows) => readRoster(workbook(rows)).players;
+  const current = read(sampleRows());
+  const next = read(sampleRows({ edit: (r) => (r[0] === 'P02' ? [...r, ' Cảm ơn cậu\nđã tặng tớ! '] : r) }));
+  assert.equal(next[1].message, 'Cảm ơn cậu\nđã tặng tớ!');
+  const old = current.map(({ message, ...p }) => p);
+  assert.deepEqual((await diffRoster(old, next, async () => true)).map((c) => [c.name, c.field, c.repair]), [['Bình', 'message', false]]);
 });

@@ -149,6 +149,9 @@ button:disabled { cursor: default; }
 .wish h2 { font-size: 17px; font-weight: 700; }
 .wish ul { padding: 0 0 0 20px; display: flex; flex-direction: column; gap: 6px; font-size: 18px; overflow-wrap: anywhere; }
 .wish a { color: #A90F26; text-underline-offset: 3px; }
+.wish:has(+ .note) { min-height: 0; }
+.wish.note { min-height: 0; margin-top: 20px; }
+.note p { white-space: pre-line; overflow-wrap: anywhere; font-size: 18px; }
 
 /* ---------- hiệu ứng Random ---------- */
 

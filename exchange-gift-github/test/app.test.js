@@ -136,7 +136,7 @@ test('ghép cặp, random và xem danh sách', async () => {
 
   const results = await Promise.all(players.slice(1).map((c) => c.post('/api/random')));
   results.forEach((r, i) => assert.equal(r.data.name, names.get(pairs[idOf(i + 2)])));
-  assert.deepEqual(Object.keys(results[0].data), ['name', 'wishlist']);
+  assert.deepEqual(Object.keys(results[0].data), ['name', 'wishlist', 'message']);
   assert.equal(saved().pairing.viewed.length, 19);
   assert.deepEqual((await players[4].post('/api/random')).data, results[3].data, 'bấm lại vẫn ra người cũ');
   assert.deepEqual((await players[4].get('/api/state')).data.result, results[3].data);
