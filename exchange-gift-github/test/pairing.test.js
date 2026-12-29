@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { explainStuck, makePairs } from '../supabase/functions/api/pairing.js';
+import { explainStuck, makePairs } from '../lib/pairing.js';
 import { player } from './helpers.js';
 
 const ids = (n) => Array.from({ length: n }, (_, i) => `P${i + 1}`);

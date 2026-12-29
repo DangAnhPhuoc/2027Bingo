@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
-import { createApp } from './harness.js';
+import { createApp } from '../lib/app.js';
 import { NAMES, sampleRows, workbook } from './helpers.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'exchange-gift-game-'));
@@ -96,7 +96,34 @@ test('admin bấm bắt đầu: màn hình của mọi người nhận được 
   const started = await admin.post('/api/game/start');
   assert.deepEqual([started.status, started.data.game.phase, started.data.game.waiting.length], [200, 'arrange', 20]);
   await until(() => [adminScreen, ...screens].every((s) => s.last()?.game?.phase === 'arrange'), 'mọi màn hình sang xếp ma trận');
-  assert.equal((await admin.post('/api/game/start', { again: true })).status, 409, 'không mở đè lên ván đang chơi');
+  for (const replace of [undefined, true, 'ván khác']) assert.equal((await admin.post('/api/game/start', { replace })).status, 409, 'không mở đè lên ván đang chơi');
+  assert.equal(started.data.game.restarted, false);
+});
+
+test('bắt đầu lại giữa ván: xóa ma trận, thứ tự, hạng; giữ kết quả ghép cặp', async () => {
+  const { pairing } = saved();
+  const confirm = () => Promise.all(players.slice(0, 5).map((p, i) => p.post('/api/game/confirm', { board: board(i) })));
+  const steps = {
+    arrange: confirm,
+    order: async () => { await confirm(); await admin.post('/api/game/order', { waiting: NAMES.slice(5) }); },
+    play: async () => { await steps.order(); await admin.post('/api/game/begin'); },
+  };
+  for (const [phase, go] of Object.entries(steps)) {
+    await go();
+    const { game } = saved();
+    assert.equal(game.phase, phase);
+    assert.equal((await players[0].post('/api/game/start', { replace: game.id })).status, 403, 'player không bắt đầu lại được');
+    const res = await admin.post('/api/game/start', { replace: game.id });
+    assert.deepEqual([res.status, res.data.game.phase, res.data.game.restarted, res.data.game.waiting.length], [200, 'arrange', true, 20]);
+    const fresh = saved().game;
+    assert.notEqual(fresh.id, game.id);
+    assert.deepEqual([fresh.boards, fresh.order, fresh.out, fresh.eaten, fresh.ranks, fresh.clock], [{}, [], [], [], {}, null]);
+    assert.deepEqual(saved().pairing, pairing);
+    assert.equal((await admin.post('/api/game/start', { replace: game.id })).status, 409, 'bấm hai lần chỉ bắt đầu lại một lần');
+    await until(() => screens.every((s) => s.last().game.id === fresh.id), 'mọi màn hình về bước xếp ma trận');
+  }
+  await wait(TURN + 900);
+  assert.deepEqual([saved().game.phase, saved().game.eaten], ['arrange', []], 'đồng hồ của ván cũ không chạy sang ván mới');
 });
 
 test('xác nhận, sửa ma trận và random thứ tự', async () => {
@@ -146,12 +173,16 @@ test('ăn đúng lượt, tạm dừng, hết giờ thì máy chọn', async () 
   await until(() => screens[players.indexOf(second)].last().game.last?.auto, 'màn hình báo máy vừa chọn');
 });
 
-test('không ai mở web một lúc lâu: lần hỏi kế tiếp chọn giúp đủ các lượt đã quá giờ', async () => {
-  await Promise.all([adminScreen, ...screens].map((s) => s.done).concat(stop()));
+test('khởi động lại giữa ván: tạm dừng, đăng nhập lại rồi chơi tiếp', async () => {
+  await stop();
+  await Promise.all([adminScreen, ...screens].map((s) => s.done));
   await start();
-  await wait((TURN + 600) * 3);
+  await wait(TURN + 900);
+  assert.equal(saved().game.eaten.length, 2, 'không tự chơi khi chưa ai đăng nhập lại');
   await loginAll();
-  assert.ok(saved().game.eaten.length >= 4, String(saved().game.eaten.length));
+  const { game } = (await admin.get('/api/state')).data;
+  assert.deepEqual([game.paused, game.remaining], [true, TURN]);
+  assert.equal((await admin.post('/api/game/pause', { paused: false })).status, 200);
 });
 
 test('chơi tới khi đủ bảng xếp hạng, rồi danh sách tặng - nhận xếp theo lượt', async () => {
@@ -188,39 +219,10 @@ test('ván mới thay bảng xếp hạng cũ; ghép lại không làm mất vá
   assert.equal((await admin.post('/api/game/start')).status, 409, 'phải xác nhận chơi ván mới');
   assert.equal((await admin.post('/api/pair', { again: true })).status, 200);
   assert.equal(saved().game.id, old);
-  assert.equal((await admin.post('/api/game/start', { again: true })).status, 200);
+  const next = await admin.post('/api/game/start', { replace: old });
+  assert.deepEqual([next.status, next.data.game.restarted], [200, false], 'chơi ván mới khi ván cũ đã xong thì không phải bắt đầu lại');
   assert.notEqual(saved().game.id, old);
   assert.equal((await admin.get('/api/pairs')).data.byTurn, false);
-});
-
-test('admin bắt đầu lại giữa ván: xoá ván đang chơi, giữ kết quả ghép cặp', async () => {
-  const [an, binh] = players;
-  await an.post('/api/game/confirm', { board: board(0) });
-  await binh.post('/api/game/confirm', { board: board(1) });
-  await admin.post('/api/game/order', { waiting: NAMES });
-  await admin.post('/api/game/begin');
-  const { id } = saved().game;
-  const { pairing } = saved();
-  assert.equal((await an.post('/api/game/start', { restart: id })).status, 403, 'player không bắt đầu lại được');
-  assert.equal((await admin.post('/api/game/start', { restart: 'van-cu' })).status, 409);
-  const res = await admin.post('/api/game/start', { restart: id });
-  assert.deepEqual([res.status, res.data.game.phase, res.data.game.confirmed], [200, 'arrange', 0]);
-  assert.notEqual(saved().game.id, id);
-  assert.deepEqual([saved().game.eaten, saved().game.ranks, saved().pairing], [[], {}, pairing]);
-  assert.equal((await admin.post('/api/game/start', { restart: id })).status, 409, 'bấm hai lần không mở thêm ván');
-});
-
-test('admin đóng trò chơi: không ai thấy trò chơi cho tới khi bắt đầu lại', async () => {
-  const [an] = players;
-  const { id } = saved().game;
-  const { pairing } = saved();
-  assert.equal((await an.post('/api/game/close', { id })).status, 403, 'player không đóng được');
-  assert.equal((await admin.post('/api/game/close', { id: 'van-cu' })).status, 409);
-  const res = await admin.post('/api/game/close', { id });
-  assert.deepEqual([res.status, res.data.game], [200, null]);
-  assert.equal((await an.get('/api/state')).data.game, null);
-  assert.deepEqual([saved().game, saved().pairing], [null, pairing]);
-  assert.equal((await admin.post('/api/game/start')).status, 200);
 });
 
 test('import lại: chỉ đổi wishlist thì giữ ván chơi, đổi danh sách người thì xóa', async () => {

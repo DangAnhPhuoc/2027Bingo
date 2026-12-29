@@ -49,23 +49,6 @@ button:disabled { cursor: default; }
   height: 52px; width: 100%; box-sizing: border-box; padding: 0 14px;
   border: 2px solid var(--line); border-radius: 6px; background: #FFFFFF;
 }
-/* Danh sách chọn theo màu của trang. Trình duyệt chưa hỗ trợ thì dùng danh sách mặc định của máy. */
-@supports (appearance: base-select) {
-  select.input, select.input::picker(select) { appearance: base-select; }
-  select.input { display: flex; align-items: center; justify-content: space-between; min-height: 52px; cursor: pointer; }
-  select.input::picker-icon { color: var(--line); }
-  select.input::picker(select) {
-    width: anchor-size(width); max-height: min(360px, 60vh); box-sizing: border-box; margin-top: 6px; padding: 6px;
-    border: 2px solid var(--line); border-radius: 8px; background: #FFFFFF; box-shadow: 0 12px 28px rgb(59 10 18 / 0.25);
-  }
-  select.input optgroup { color: var(--ink-soft); font-size: 14px; }
-  select.input option {
-    min-height: 44px; box-sizing: border-box; padding: 8px 12px; gap: 10px; border-radius: 6px;
-    color: var(--ink); font-size: 17px; font-weight: 400; cursor: pointer;
-  }
-  select.input option:hover, select.input option:focus-visible { background: var(--cream); outline: none; }
-  select.input option:checked { background: #FBE6B8; font-weight: 600; }
-}
 .warn { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 6px; background: var(--warn); font-weight: 600; }
 .info { padding: 10px 14px; border-radius: 6px; background: #FBE6B8; font-weight: 600; text-wrap: pretty; }
 .mark {
@@ -99,6 +82,12 @@ button:disabled { cursor: default; }
 .top nav [aria-current] { background: var(--warn); color: var(--ink); font-weight: 700; text-decoration: none; }
 .top .link { flex: none; align-self: center; color: var(--cream); }
 .top :focus-visible, .bar :focus-visible { outline-color: var(--cream); }
+.sound {
+  flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--cream);
+  display: flex; align-items: center; justify-content: center;
+}
+.sound svg { width: 28px; height: 28px; }
+.sound:not([data-on]) .waves, .sound[data-on] .cross { display: none; }
 
 .closed > main { padding-top: 148px; flex-direction: column; align-items: center; justify-content: flex-start; gap: 72px; }
 .closed .message { display: flex; flex-direction: column; gap: 12px; padding: 0 12px; text-align: center; font-size: 20px; color: var(--cream); text-wrap: balance; }
@@ -149,9 +138,8 @@ button:disabled { cursor: default; }
 .wish h2 { font-size: 17px; font-weight: 700; }
 .wish ul { padding: 0 0 0 20px; display: flex; flex-direction: column; gap: 6px; font-size: 18px; overflow-wrap: anywhere; }
 .wish a { color: #A90F26; text-underline-offset: 3px; }
-.wish:has(+ .note) { min-height: 0; }
-.wish.note { min-height: 0; margin-top: 20px; }
-.note p { white-space: pre-line; overflow-wrap: anywhere; font-size: 18px; }
+.words { margin-top: 12px; display: flex; flex-direction: column; gap: 12px; }
+.words p { font-size: 18px; white-space: pre-line; overflow-wrap: anywhere; text-wrap: pretty; }
 
 /* ---------- hiệu ứng Random ---------- */
 
@@ -206,6 +194,7 @@ dialog .strip + .inside { padding-top: clamp(20px, 4vw, 28px); }
 
 .page.player > main { flex-direction: column; justify-content: flex-start; align-items: center; gap: 32px; }
 .band {
+  position: relative; z-index: 1; /* nằm trên hoa giấy của hiệu ứng mở bao */
   box-sizing: border-box; width: calc(100% - 2 * clamp(12px, 3.4vw, 44px)); max-width: 632px; padding: 16px 20px; border-radius: 10px;
   background: var(--warn); display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px;
 }
@@ -364,7 +353,7 @@ dialog .strip + .inside { padding-top: clamp(20px, 4vw, 28px); }
 }
 .bar a { display: flex; align-items: center; min-height: 44px; color: var(--cream); text-underline-offset: 4px; }
 .bar .brand { font-family: var(--title); font-weight: 700; font-size: 26px; text-decoration: none; white-space: nowrap; }
-.bar .who { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar .who { margin-left: auto; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar-flap { position: absolute; left: 0; right: 0; top: calc(100% - 1px); height: clamp(26px, 4vw, 48px); pointer-events: none; }
 .bar-flap svg:first-child { display: block; width: 100%; height: 100%; overflow: visible; }
 .bar-seal { position: absolute; width: 52px; height: 52px; left: calc(50% - 26px); top: calc(100% - 26px); }
@@ -405,6 +394,9 @@ dialog .strip + .inside { padding-top: clamp(20px, 4vw, 28px); }
 .warn-box ul { padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
 
 @media (max-width: 600px) {
+  /* Đủ chỗ cho hai mục, tên, nút loa và nút Đăng xuất trên một hàng */
+  .top { gap: 6px; font-size: 15px; }
+  .top .sound { margin: 0 -6px; }
   /* Các mảnh ở mép trên sẽ đè lên tên và nút Đăng xuất */
   .bit:nth-child(n+24) { display: none; }
   .pairs { min-width: 0; font-size: 15px; }

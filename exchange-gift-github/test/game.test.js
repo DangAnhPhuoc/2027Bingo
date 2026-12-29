@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { autoDish, begin, confirmBoard, currentPlayer, drawOrder, eat, isBoard, isPaused, newGame, pause, resume, viewGame } from '../supabase/functions/api/game.js';
-import { shuffle } from '../supabase/functions/api/pairing.js';
+import { autoDish, begin, confirmBoard, currentPlayer, drawOrder, eat, isBoard, isPaused, newGame, pause, resume, viewGame } from '../lib/game.js';
+import { shuffle } from '../lib/pairing.js';
 import { LINES, missingCount } from '../public/board.js';
 import { DISHES } from '../public/dishes.js';
 
