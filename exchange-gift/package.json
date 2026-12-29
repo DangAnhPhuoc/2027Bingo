@@ -1,0 +1,12 @@
+{
+  "name": "exchange-gift",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Web đổi quà dịp Tết: random người nhận quà, xem wishlist",
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test --test-timeout=30000 \"test/*.test.js\""
+  }
+}
