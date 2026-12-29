@@ -7,13 +7,17 @@ export const GAME = 'Ai ăn nhiều món hơn?';
 const ALL = 'Tất cả';
 const REGIONS = [ALL, 'Bắc', 'Trung', 'Nam'];
 const BITE = '<svg class="bite" viewBox="0 0 30 30" aria-hidden="true"><g fill="#FFF4D6"><circle cx="29" cy="1" r="15"/><circle cx="13" cy="3" r="5.5"/><circle cx="17" cy="13" r="5.5"/><circle cx="27" cy="17" r="5.5"/></g></svg>';
+// Ô nhỏ trên dải báo món vừa ăn: có trong ma trận thì là ô đã ăn, không có thì là ô trống
+const BITTEN_CELL = '<svg viewBox="0 0 40 40" width="40" height="40" aria-hidden="true"><path fill="#C4182F" d="M8 2h13.2a5.5 5.5 0 0 0 2.6 8.6 5.5 5.5 0 0 0 5.6 5.6A5.5 5.5 0 0 0 38 18.8V32a6 6 0 0 1-6 6H8a6 6 0 0 1-6-6V8a6 6 0 0 1 6-6z"/></svg>';
+const EMPTY_CELL = '<svg viewBox="0 0 40 40" width="40" height="40" aria-hidden="true"><path fill="none" stroke="#B9780F" stroke-width="2.5" stroke-dasharray="5 4" d="M8 3h24a5 5 0 0 1 5 5v24a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5V8a5 5 0 0 1 5-5z"/></svg>';
+const RECENT = 5; // số món hiện sẵn trong khung "Các món đã ăn"
 
 // ---------- phần chỉ có trên trình duyệt: ma trận đang xếp dở, ô đang chọn, chữ đang tìm ----------
 
 const DRAFT = 'exchange-gift-draft';
 const emptyBoard = () => Array(CELLS).fill(null);
 
-export const freshUi = () => ({ game: null, step: '', board: emptyBoard(), cell: null, dish: null, region: ALL, search: '', sending: false, error: '', offline: false });
+export const freshUi = () => ({ game: null, step: '', board: emptyBoard(), cell: null, dish: null, region: ALL, search: '', allEaten: false, sending: false, error: '', offline: false });
 
 function readDraft(owner, game) {
   try {
@@ -88,14 +92,25 @@ export function gameBand(game) {
     h('a', { class: 'button', href: '#tro-choi' }, button));
 }
 
+/** Câu chữ trên dải báo món vừa ăn. `inBoard` là null khi người xem không có ma trận trong ván. */
+export function lastEaten({ phase, log = [], mine }) {
+  const last = log[log.length - 1];
+  if (!last) return null;
+  const done = phase === 'done';
+  const others = last.won.filter((p) => !p.me); // mình thắng thì tiêu đề lớn đã báo
+  return {
+    text: `${done ? 'Món cuối cùng: ' : ''}${last.me ? 'Bạn' : last.name} ${last.auto ? 'hết giờ, máy chọn' : done ? 'ăn' : 'vừa ăn'} ${DISHES[last.dish].name}`,
+    inBoard: mine.out || !mine.board ? null : mine.board.includes(last.dish),
+    won: others.length ? `${shortList(others.map((p) => p.name))} ${done ? '' : 'vừa '}thắng, hạng ${others[0].rank}` : '',
+  };
+}
+
 /** Admin không chơi, chỉ theo dõi ván. */
-function adminHeadline({ phase, confirmed, total, last, paused, turn }) {
+function adminHeadline({ phase, confirmed, total, log, paused, turn }) {
   if (phase === 'arrange') return ['Đang xếp ma trận', `${confirmed} trên ${total} người đã xác nhận.`];
   if (phase === 'order') return ['Đã có thứ tự chọn món', 'Mỗi người đang thấy số thứ tự của mình. Bấm "Bắt đầu ăn" khi mọi người đã sẵn sàng.'];
   if (phase === 'done') return ['Đã có thứ tự đổi quà', 'Đồng hạng thì đổi quà cùng lượt.'];
-  const dish = last && DISHES[last.dish].name;
-  const text = !last ? 'Ván chơi vừa bắt đầu.' : last.auto ? `Hết giờ, hệ thống chọn ${dish} giúp ${last.name}.` : `${last.name} vừa ăn ${dish}.`;
-  return [`Đến lượt ${turn.name}`, paused ? `${text} Đang tạm dừng, đồng hồ không chạy.` : text];
+  return [`Đến lượt ${turn.name}`, paused ? 'Đang tạm dừng, đồng hồ không chạy.' : log.length ? '' : 'Ván chơi vừa bắt đầu.'];
 }
 
 function headline(state, ui, filled) {
@@ -118,16 +133,8 @@ function headline(state, ui, filled) {
 
   const paused = 'Admin đang tạm dừng trò chơi.';
   if (mine.rank) return [`Bạn thắng, hạng ${mine.rank}!`, `Bạn được đổi quà thứ ${mine.rank} và không cần chọn món nữa. ${game.paused ? paused : `Đang đến lượt ${game.turn.name}.`}`];
-  if (game.turn.me) return ['Đến lượt bạn ăn', game.paused ? paused : 'Chọn 1 món trong ma trận hoặc trong danh sách. Hết giờ, hệ thống chọn giúp bạn.'];
-  const { last } = game;
-  const parts = [];
-  if (last) {
-    const dish = DISHES[last.dish].name;
-    parts.push(last.me && last.auto ? `Hết giờ, hệ thống chọn ${dish} giúp bạn.` : `${last.me ? 'Bạn' : last.name} vừa ăn ${dish}.`);
-    if (!last.me) parts.push(mine.board.includes(last.dish) ? 'Món này có trong ma trận của bạn.' : 'Món này không có trong ma trận của bạn.');
-  }
-  parts.push(game.paused ? paused : game.ahead === 1 ? 'Bạn là người kế tiếp.' : `Còn ${game.ahead} lượt nữa đến bạn.`);
-  return [`Đến lượt ${game.turn.name}`, parts.join(' ')];
+  if (game.turn.me) return ['Đến lượt bạn ăn', game.paused ? paused : 'Chọn 1 món trong ma trận hoặc trong danh sách. Hết giờ, máy chọn giúp bạn.'];
+  return [`Đến lượt ${game.turn.name}`, game.paused ? paused : game.ahead === 1 ? 'Bạn là người kế tiếp.' : `Còn ${game.ahead} lượt nữa đến bạn.`];
 }
 
 // ---------- các khung ----------
@@ -158,6 +165,8 @@ function boardCard({ game }, ui, actions, filled) {
   const arranging = phase === 'arrange' && !mine.confirmed;
   const board = arranging ? ui.board : mine.board;
   const eaten = game.eaten ?? [];
+  const log = game.log ?? [];
+  const latest = log[log.length - 1]?.dish;
   const lines = eaten.length ? missingCells(board, eaten) : [];
   const won = LINES[lines.findIndex((cells) => !cells.length)] ?? [];
   const lastOne = phase === 'play' && !won.length ? lines.filter((cells) => cells.length === 1).flat() : [];
@@ -171,7 +180,7 @@ function boardCard({ game }, ui, actions, filled) {
     const kind = place >= 0 ? `won won-${place}` : gone ? 'gone' : dish === null ? 'empty' : lastOne.includes(i) ? 'last-one' : '';
     return h('button', {
       type: 'button',
-      class: ['cell', kind, chosen && 'chosen'].filter(Boolean).join(' '),
+      class: ['cell', kind, chosen && 'chosen', gone && dish === latest && 'fresh'].filter(Boolean).join(' '),
       disabled: !(arranging || (canPick && !gone)),
       'aria-pressed': arranging || canPick ? String(chosen) : null,
       'aria-label': `${name || `Ô trống ${i + 1}`}${gone ? ', đã ăn' : ''}${place >= 0 ? ', thuộc hàng thắng' : ''}`,
@@ -221,6 +230,22 @@ const almostCard = ({ almost }) => h('section', { class: 'almost' },
   almost.length ? h('ul', null, almost.map((p) => h('li', { class: p.me && 'me' }, p.me ? 'Bạn' : p.name)))
     : h('p', null, 'Chưa có ai. Tên sẽ hiện ở đây khi có người sắp thắng.'));
 
+/** Dải báo món vừa ăn. `count` đổi thì hiệu ứng chạy lại. */
+const eatenStrip = ({ text, inBoard, won }, count) => h('div', { class: ['just-eaten', `beat-${count % 2}`, inBoard && 'in-board'].filter(Boolean).join(' '), role: 'status' },
+  inBoard !== null && drawing(inBoard ? BITTEN_CELL : EMPTY_CELL),
+  h('p', null, h('strong', null, text), inBoard !== null && h('span', null, inBoard ? 'Có trong ma trận của bạn' : 'Không có trong ma trận của bạn')),
+  won && h('b', null, won));
+
+function eatenCard({ log }, ui, actions) {
+  const shown = log.map((entry, i) => ({ ...entry, at: i + 1 })).reverse().slice(0, ui.allEaten ? log.length : RECENT);
+  return h('section', { class: 'white-card' },
+    h('h2', { id: 'eaten-title' }, `Các món đã ăn (${log.length})`),
+    log.length ? h('ol', { class: 'eaten-list', 'aria-labelledby': 'eaten-title', tabindex: ui.allEaten ? 0 : null }, shown.map((entry) => h('li', null,
+      h('b', null, entry.at), h('strong', null, DISHES[entry.dish].name), h('span', null, `${entry.me ? 'Bạn' : entry.name}${entry.auto ? ', máy\u00a0chọn' : ''}`))))
+      : h('p', null, 'Chưa ai ăn món nào.'),
+    log.length > RECENT && h('button', { type: 'button', class: 'link', 'aria-expanded': String(ui.allEaten), onclick: () => actions.set({ allEaten: !ui.allEaten }) }, ui.allEaten ? 'Thu gọn' : 'Xem tất cả'));
+}
+
 /** Danh sách đầy đủ người chưa xác nhận, để Admin nhắc từng người. */
 const pendingCard = ({ waiting }) => h('section', { class: 'white-card' },
   h('h2', null, waiting.length ? `Chưa xác nhận (${waiting.length})` : 'Mọi người đã xác nhận'),
@@ -263,6 +288,8 @@ export function gameScreen(state, ui, actions, topBar) {
   const myTurn = isMyTurn(game);
   const [title, text] = headline(state, ui, filled);
   const hasBoard = !mine.out && (arranging || mine.board);
+  const eating = phase === 'play' || phase === 'done';
+  const note = lastEaten(game);
   const picked = myTurn && !game.paused && ui.dish !== null ? DISHES[ui.dish] : null;
 
   return {
@@ -274,9 +301,10 @@ export function gameScreen(state, ui, actions, topBar) {
         h('section', { class: myTurn || (mine.rank && phase === 'play') ? 'headline gold' : 'headline', 'aria-live': 'polite' },
           h('div', null,
             h('h1', { tabindex: -1 }, title),
-            h('p', null, text),
+            text && h('p', null, text),
             phase === 'done' && !state.admin && h('a', { class: 'button gold', href: '#' }, 'Xem người bạn tặng quà')),
           phase === 'play' && !mine.out && !mine.rank && h('div', { class: 'clock', 'aria-hidden': 'true' }, h('b', { 'data-clock': '' }, actions.seconds()), h('span', null, 'giây'))),
+        note && eatenStrip(note, game.log.length),
         h('div', { class: 'alerts', role: 'alert' },
           arranging && game.restarted && !state.admin && h('p', { class: 'info' }, 'Admin vừa bắt đầu lại trò chơi. Ván cũ đã bị xóa, bạn xếp ma trận mới nhé.'),
           ui.offline && h('p', { class: 'warn' }, 'Mất kết nối với máy chủ, đang thử nối lại…'),
@@ -284,7 +312,8 @@ export function gameScreen(state, ui, actions, topBar) {
         state.admin ? h('div', { class: 'watch' },
           phase === 'arrange' && pendingCard(game),
           phase === 'play' && almostCard(game),
-          (phase === 'play' || phase === 'done') && ranking(game))
+          eating && ranking(game),
+          eating && eatenCard(game, ui, actions))
         : h('div', { class: hasBoard ? 'columns' : 'columns alone' },
           hasBoard && boardCard(state, ui, actions, filled),
           h('div', { class: 'side' },
@@ -293,7 +322,8 @@ export function gameScreen(state, ui, actions, topBar) {
             phase === 'arrange' && mine.confirmed && waitingCard(game),
             phase === 'arrange' && howTo(),
             phase === 'order' && game.place && neighbours(game, state.name),
-            (phase === 'play' || phase === 'done') && ranking(game)))),
+            eating && ranking(game),
+            eating && eatenCard(game, ui, actions)))),
       picked && h('div', { class: 'pick-bar' },
         h('p', null, h('strong', null, picked.name), h('span', null, picked.place, ', còn ', h('span', { 'data-clock': '' }, actions.seconds()), ' giây')),
         h('button', { type: 'button', class: 'button', disabled: ui.sending, onclick: () => actions.send('/api/game/pick', { dish: ui.dish }) }, 'Ăn món này'))),

@@ -227,6 +227,8 @@ dialog .strip + .inside { padding-top: clamp(20px, 4vw, 28px); }
 /* ---------- trò chơi ---------- */
 
 .game .top { position: relative; height: auto; min-height: 72px; }
+.page.game { overflow: clip; } /* hidden thì dải báo món vừa ăn không đứng yên được khi cuộn */
+html:has(.play > .just-eaten) { scroll-padding-top: 96px; }
 .page.game > main {
   width: 100%; max-width: 1200px; margin: 0 auto; padding: 0 clamp(8px, 3vw, 40px) 112px;
   flex-direction: column; justify-content: flex-start; align-items: stretch; gap: 20px;
@@ -257,6 +259,22 @@ dialog .strip + .inside { padding-top: clamp(20px, 4vw, 28px); }
 .clock { flex: none; min-width: 72px; display: flex; flex-direction: column; align-items: center; }
 .clock b { font-family: var(--title); font-weight: 800; font-size: clamp(44px, 6vw, 68px); line-height: 1; font-variant-numeric: tabular-nums; }
 .clock span { font-size: 15px; font-weight: 600; }
+/* Dải báo món vừa ăn: đứng yên ở mép trên khi cuộn trang giữa ván */
+.just-eaten {
+  z-index: 10; padding: 10px clamp(12px, 2.4vw, 24px); border: 2px solid #E9A92B; border-radius: 10px; background: var(--cream);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
+}
+.just-eaten.in-board { background: var(--warn); }
+.play > .just-eaten { position: sticky; top: 8px; box-shadow: 0 0 0 6px #A90F26; }
+.just-eaten svg { flex: none; }
+.just-eaten p { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
+.just-eaten strong { font-size: 20px; overflow-wrap: anywhere; }
+.just-eaten > b { padding: 6px 16px; border-radius: 6px; background: var(--button); color: var(--cream); font-size: 18px; overflow-wrap: anywhere; }
+.beat-0 { animation: beat-0 0.35s ease-out; }
+.beat-1 { animation: beat-1 0.35s ease-out; }
+/* Hai tên cho cùng một hiệu ứng, để đổi class là chạy lại */
+@keyframes beat-0 { from { opacity: 0; transform: translateY(-10px); } }
+@keyframes beat-1 { from { opacity: 0; transform: translateY(-10px); } }
 .alerts { display: flex; flex-direction: column; gap: 10px; }
 .alerts:empty { display: none; }
 
@@ -288,6 +306,10 @@ dialog .strip + .inside { padding-top: clamp(20px, 4vw, 28px); }
 .cell.won-2 { transition-delay: 0.24s; }
 .cell.won-3 { transition-delay: 0.36s; }
 .cell.won-4 { transition-delay: 0.48s; }
+.cell.fresh { z-index: 1; animation: just-eaten 1.6s ease-out; }
+@keyframes just-eaten {
+  12%, 60% { border-color: var(--line); background-color: var(--warn); color: var(--ink); transform: scale(1.18); box-shadow: 0 0 0 4px #E9A92B; }
+}
 .cell.chosen { border: 2px solid var(--line); background-color: #FFE08A; box-shadow: 0 0 0 2px var(--line); }
 .bite { position: absolute; top: -3px; right: -3px; width: 30%; height: 30%; }
 .board-buttons { display: flex; flex-wrap: wrap; gap: 10px; }
@@ -326,6 +348,13 @@ dialog .strip + .inside { padding-top: clamp(20px, 4vw, 28px); }
 .almost ul { display: flex; flex-wrap: wrap; gap: 8px; }
 .almost li { padding: 6px 16px; border-radius: 6px; background: var(--cream); font-weight: 700; font-size: 18px; overflow-wrap: anywhere; }
 .almost .me { background: var(--button); color: var(--cream); }
+
+.game .eaten-list { max-height: 420px; overflow-y: auto; margin-right: -12px; padding-right: 12px; display: flex; flex-direction: column; }
+.eaten-list li { padding: 8px 2px; border-top: 1px solid #EBD3BF; display: flex; align-items: baseline; gap: 4px 12px; line-height: 1.3; }
+.eaten-list li:first-child { border-top: 0; }
+.eaten-list b { flex: none; min-width: 24px; text-align: right; color: var(--red); }
+.eaten-list strong { flex: 1 1 auto; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.eaten-list span { flex: 0 1 auto; max-width: 45%; text-align: right; color: var(--ink-soft); overflow-wrap: anywhere; }
 
 .on-red { padding: 0 clamp(8px, 1vw, 12px); color: var(--cream); display: flex; flex-direction: column; gap: 12px; }
 .game .steps { padding-left: 24px; list-style: decimal; display: flex; flex-direction: column; gap: 6px; }
@@ -424,4 +453,6 @@ dialog .strip + .inside { padding-top: clamp(20px, 4vw, 28px); }
 
 @media (prefers-reduced-motion: reduce) {
   .stage .wish, .cell { transition: none !important; }
+  .just-eaten, .cell.fresh { animation: none; }
+  .cell.fresh { box-shadow: 0 0 0 4px #E9A92B; }
 }

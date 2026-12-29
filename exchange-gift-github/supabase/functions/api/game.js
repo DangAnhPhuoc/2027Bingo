@@ -18,7 +18,7 @@ export const newGame = ({ restarted = false } = {}) => ({
   turn: 0, // đang đến lượt order[turn]
   eaten: [],
   ranks: {}, // id người chơi → hạng
-  last: null, // món vừa ăn: { by, dish, auto }
+  log: [], // từng món đã ăn: { by, dish, auto, won }, won là id những người thắng nhờ món đó
   clock: null, // { ends } khi đồng hồ chạy, { left } khi tạm dừng
 });
 
@@ -56,9 +56,11 @@ export function eat(game, dish, { now, turnMs = TURN_MS, auto = false }) {
   const ranks = { ...game.ranks };
   // Thắng cùng lúc thì đồng hạng, người thắng sau tính tiếp từ số người đã thắng: 1, 1, 3
   const rank = Object.keys(ranks).length + 1;
-  for (const id of playing(game)) if (missingCount(game.boards[id], eaten) === 0) ranks[id] = rank;
+  const won = playing(game).filter((id) => missingCount(game.boards[id], eaten) === 0);
+  for (const id of won) ranks[id] = rank;
 
-  const next = { ...game, eaten, ranks, last: { by: currentPlayer(game), dish, auto } };
+  // Ván lưu từ bản web cũ chưa có log
+  const next = { ...game, eaten, ranks, log: [...(game.log ?? []), { by: currentPlayer(game), dish, auto, won }] };
   const left = playing(next);
   if (left.length < 2) {
     if (left.length) ranks[left[0]] = Object.keys(ranks).length + 1;
@@ -113,6 +115,7 @@ export function viewGame(game, { id: me, admin }, names, now) {
   const shared = {
     ...view,
     eaten: game.eaten,
+    log: (game.log ?? []).map(({ by, dish, auto, won }) => ({ ...person(by), dish, auto, won: won.map((id) => ({ ...person(id), rank: ranks[id] })) })),
     left: left.length,
     ranks: order.filter((id) => ranks[id]).sort((a, b) => ranks[a] - ranks[b]).map((id) => ({ ...person(id), rank: ranks[id] })),
     out: people(game.out),
@@ -130,7 +133,6 @@ export function viewGame(game, { id: me, admin }, names, now) {
     turn: person(currentPlayer(game)),
     ahead,
     almost: left.filter((id) => missingCount(game.boards[id], game.eaten) === 1).map(person),
-    last: game.last && { ...person(game.last.by), dish: game.last.dish, auto: game.last.auto },
     paused: isPaused(game),
     remaining: isPaused(game) ? game.clock.left : Math.max(0, game.clock.ends - now),
   };

@@ -4,6 +4,7 @@ import { autoDish, begin, confirmBoard, currentPlayer, drawOrder, eat, isBoard, 
 import { shuffle } from '../supabase/functions/api/pairing.js';
 import { LINES, missingCount } from '../public/board.js';
 import { DISHES } from '../public/dishes.js';
+import { lastEaten } from '../public/game.js';
 
 const all = DISHES.map((_, i) => i);
 const board = (from) => Array.from({ length: 25 }, (_, i) => (from + i) % 100);
@@ -68,6 +69,37 @@ test('thắng cùng lúc thì đồng hạng, người sau tính tiếp: 1, 1, 3
 test('cả nhóm cuối thắng cùng lúc thì không ai bị xếp chót', () => {
   const game = eatAll(playing({ A: board(0), B: board(0) }), [0, 1, 2, 3, 4]);
   assert.deepEqual([game.ranks, game.phase], [{ A: 1, B: 1 }, 'done']);
+});
+
+test('ghi lại ai ăn món nào, và ai thắng nhờ món đó', () => {
+  const names = new Map([['A', 'An'], ['B', 'Bình'], ['C', 'Chi'], ['D', 'Dũng']]);
+  const see = (game, id) => viewGame(game, { id, admin: !id }, names, now);
+  let game = playing({ A: board(0), B: board(0), C: board(25), D: board(50) });
+  assert.deepEqual([see(game, 'A').log, lastEaten(see(game, 'A'))], [[], null], 'chưa ai ăn');
+
+  game = eatAll(game, [0, 1, 2]);
+  assert.deepEqual(lastEaten(see(game, 'A')), { text: `Chi vừa ăn ${DISHES[2].name}`, inBoard: true, won: '' });
+  assert.deepEqual(lastEaten(see(game, 'C')), { text: `Bạn vừa ăn ${DISHES[2].name}`, inBoard: false, won: '' });
+  assert.equal(lastEaten(see(game, null)).inBoard, null, 'Admin không có ma trận');
+  assert.equal(lastEaten(see({ ...game, out: ['A'] }, 'A')).inBoard, null, 'người bị loại không có ma trận trong ván');
+
+  game = eat(eatAll(game, [3]), 4, { now, auto: true });
+  assert.deepEqual(see(game, 'C').log.at(-1), { name: 'An', me: false, dish: 4, auto: true, won: [{ name: 'An', me: false, rank: 1 }, { name: 'Bình', me: false, rank: 1 }] });
+  assert.deepEqual(lastEaten(see(game, 'C')), { text: `An hết giờ, máy chọn ${DISHES[4].name}`, inBoard: false, won: 'An và Bình vừa thắng, hạng 1' });
+  assert.equal(lastEaten(see(game, 'A')).won, 'Bình vừa thắng, hạng 1', 'mình thắng thì tiêu đề lớn đã báo');
+
+  game = eatAll(game, [25, 26, 27, 28, 29]);
+  assert.equal(game.phase, 'done');
+  assert.deepEqual(game.log.map((entry) => entry.dish), game.eaten);
+  assert.deepEqual(lastEaten(see(game, null)), { text: `Món cuối cùng: Chi ăn ${DISHES[29].name}`, inBoard: null, won: 'Chi thắng, hạng 3' }, 'người còn lại nhận hạng chót chứ không thắng');
+});
+
+test('ván lưu từ bản web cũ chưa có danh sách món đã ăn vẫn chơi tiếp được', () => {
+  const { log, ...old } = eatAll(playing({ A: board(0), B: board(25) }), [0, 25]);
+  const names = new Map([['A', 'An'], ['B', 'Bình']]);
+  assert.equal(log.length, 2);
+  assert.deepEqual(viewGame(old, { id: 'A' }, names, now).log, []);
+  assert.deepEqual(eat(old, 1, { now }).log, [{ by: 'A', dish: 1, auto: false, won: [] }]);
 });
 
 test('tạm dừng giữ nguyên số giây còn lại', () => {

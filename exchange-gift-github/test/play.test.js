@@ -168,9 +168,9 @@ test('ăn đúng lượt, tạm dừng, hết giờ thì máy chọn', async () 
 
   // Không ai chọn: sau khi hết giờ máy chọn 1 món trong ma trận của người thứ hai
   await until(() => saved().game.eaten.length === 2, 'máy chọn khi hết giờ');
-  const { eaten, last, boards } = saved().game;
-  assert.deepEqual([last.by, last.auto, boards[second.id].includes(eaten[1])], [second.id, true, true]);
-  await until(() => screens[players.indexOf(second)].last().game.last?.auto, 'màn hình báo máy vừa chọn');
+  const { eaten, log, boards } = saved().game;
+  assert.deepEqual([log[1].by, log[1].auto, boards[second.id].includes(eaten[1])], [second.id, true, true]);
+  await until(() => [adminScreen, ...screens].every((s) => s.last().game.log[1]?.auto), 'mọi màn hình báo máy vừa chọn');
 });
 
 test('không ai mở web một lúc lâu: lần hỏi kế tiếp chọn giúp đủ các lượt đã quá giờ', async () => {

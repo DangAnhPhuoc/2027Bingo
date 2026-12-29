@@ -39,7 +39,8 @@ Player chưa thấy gì về trò chơi cho đến khi admin bấm **Bắt đầ
 3. Admin bấm **Random thứ tự chọn món**, cần ít nhất 2 người đã xác nhận. Ai chưa xác nhận thì bị loại khỏi ván này và đổi quà sau cùng.
 4. Admin bấm **Bắt đầu ăn**. Mỗi lượt có 60 giây để chọn 1 món. Hết giờ thì máy chọn ngẫu nhiên 1 món trong ma trận của người đó.
 5. Ai ăn đủ 1 hàng ngang, dọc hoặc chéo thì thắng và không chọn món nữa. Những người thắng cùng lúc thì đồng hạng. Ván chơi dừng khi mọi người đều có hạng.
-6. Hạng là lượt đổi quà. **Danh sách tặng - nhận** của admin xếp theo lượt này.
+6. Mỗi khi có người ăn, dải ngay dưới tiêu đề báo ai vừa ăn món gì, món đó có trong ma trận của mình hay không và ai vừa thắng. Hết giờ thì dải ghi rõ là máy chọn. Khung **Các món đã ăn** hiện 5 món gần nhất, bấm **Xem tất cả** để xem hết.
+7. Hạng là lượt đổi quà. **Danh sách tặng - nhận** của admin xếp theo lượt này.
 
 Admin tạm dừng được giữa ván. Muốn bỏ ván đang chơi thì bấm **Bắt đầu lại**: ma trận, thứ tự chọn món và hạng của ván đó bị xóa, mọi người xếp ma trận lại từ đầu. Kết quả ghép cặp vẫn giữ nguyên.
 
