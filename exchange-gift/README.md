@@ -55,8 +55,6 @@ Web đọc sheet đầu tiên. Dòng đầu là tên cột.
 | `password` | Bắt buộc |
 | `role` | `admin` hoặc `player`, để trống là `player`. Cần ít nhất 1 admin, admin cũng tham gia chơi |
 | `wishlist` | Có thể để trống. Mỗi món một dòng, bấm Alt + Enter để xuống dòng trong ô. Dán link được |
-| `receiver_ids` | Chỉ điền cho player đặc biệt: các id mà người này được phép tặng, ví dụ `P03, P04` |
-
 Nên điền vào file mẫu. Các cột trong file mẫu đã ở định dạng Text, nên Excel không tự đổi `1/2` thành ngày hay bỏ số 0 ở đầu.
 
 ## Import lại
@@ -64,7 +62,7 @@ Nên điền vào file mẫu. Các cột trong file mẫu đã ở định dạn
 Admin bấm **Import Excel** ở trang chính. Web so file mới với danh sách đang dùng và liệt kê thay đổi.
 
 - Đổi `name`, `password`, `role`, `wishlist`: giữ nguyên kết quả. Người bị đổi password phải đăng nhập lại.
-- Thêm hoặc bớt người, đổi `receiver_ids`: phải xóa kết quả cũ và ghép lại. Web hỏi trước khi xóa.
+- Thêm hoặc bớt người: phải xóa kết quả cũ và ghép lại. Web hỏi trước khi xóa.
 
 Có người quên password thì admin đổi password trong file Excel rồi import lại.
 
