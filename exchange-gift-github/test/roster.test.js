@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { deflateRawSync } from 'node:zlib';
-import { diffRoster, readRoster, templateWorkbook } from '../lib/roster.js';
-import { readFirstSheet, writeWorkbook, XlsxError } from '../lib/xlsx.js';
+import { diffRoster, readRoster, templateWorkbook } from '../supabase/functions/api/roster.js';
+import { readFirstSheet, writeWorkbook, XlsxError } from '../supabase/functions/api/xlsx.js';
 import { HEADER, sampleRows, workbook } from './helpers.js';
 
 const errorsOf = (rows) => Object.fromEntries(readRoster(workbook(rows)).rowErrors.map((e) => [e.line, e.message]));

@@ -1,5 +1,5 @@
 // Dữ liệu giả cho test, không có người thật.
-import { writeWorkbook } from '../lib/xlsx.js';
+import { writeWorkbook } from '../supabase/functions/api/xlsx.js';
 
 export const HEADER = ['id', 'name', 'password', 'wishlist', 'receiver_ids'];
 export const NAMES = ['An', 'Bình', 'Chi', 'Dũng', 'Hà', 'Khánh', 'Lan', 'Long', 'Mai', 'Minh', 'Nam', 'Oanh', 'Phúc', 'Quân', 'Sơn', 'Thảo', 'Tú', 'Uyên', 'Vy', 'Yến'];

@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { createApp } from '../lib/app.js';
+import { createApp } from './harness.js';
 import { sampleRows, workbook } from './helpers.js';
 
 const ADMIN_PASSWORD = 'mật-khẩu-thử';
@@ -186,15 +186,6 @@ test('khởi động lại máy chủ vẫn còn danh sách', async () => {
   await start();
   assert.equal((await client().get('/api/state')).data.players.length, 20);
   await login(1);
-});
-
-test('không tải được file ngoài public', async () => {
-  for (const path of ['/data/state.json', '/..%2fdata%2fstate.json', '/.env', '/lib/app.js', '/server.js']) {
-    assert.equal((await fetch(base + path)).status, 404, path);
-  }
-  const page = await fetch(base);
-  assert.equal(page.status, 200);
-  assert.match(page.headers.get('content-security-policy'), /default-src 'self'/);
 });
 
 test('yêu cầu quá lớn hoặc sai định dạng', async () => {

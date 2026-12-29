@@ -1,6 +1,10 @@
 // Đọc và tạo file .xlsx, chỉ dùng thư viện có sẵn của Node.js.
 // File .xlsx là một file zip chứa các file XML.
-import { crc32, deflateRawSync, inflateRawSync } from 'node:zlib';
+import { Buffer } from 'node:buffer';
+import { deflateRawSync, inflateRawSync } from 'node:zlib';
+
+const CRC = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
+const crc32 = (buf) => { let c = 0xffffffff; for (const b of buf) c = CRC[(c ^ b) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
 
 const MAX_UNZIPPED = 30 * 1024 * 1024;
 // Bỏ qua cột quá xa: file hỏng có thể ghi ô ZZZZZZZ1 và làm hết bộ nhớ

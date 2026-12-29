@@ -3,6 +3,8 @@ import { barFlap, closedEnvelope, openEnvelope, randomStage } from './envelope.j
 import { freshUi, GAME, gameActions, gameBand, gameScreen, gameSummary, syncUi } from './game.js';
 
 const BRAND = 'Exchange Gift';
+const API = 'https://ogkzbcmqdpimcmisjdxu.supabase.co/functions/v1';
+const TOKEN = 'exchange_gift_session';
 const FONTS = 'https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Phudu:wght@700;800&display=swap';
 const MAX_FILE = 5 * 1024 * 1024;
 const GAME_HASH = '#tro-choi';
@@ -16,8 +18,7 @@ let busy = false; // đang chạy hiệu ứng Random
 let stopScreen = null;
 let current = null; // màn hình đang hiện: { title, el, update }
 let shown = ''; // phần dữ liệu mà trang chính đang hiện, để biết khi nào phải vẽ lại
-let live = null; // kết nối nhận dữ liệu mới từ máy chủ
-let retry = null;
+let live = null; // vòng hỏi máy chủ định kỳ
 let clockEnd = 0; // đồng hồ của lượt đang chơi hết giờ lúc nào, theo performance.now()
 const ui = freshUi();
 
@@ -30,9 +31,10 @@ class ApiError extends Error {
 async function api(method, path, { json, body, headers } = {}) {
   let res;
   try {
-    res = await fetch(path, {
+    const token = localStorage.getItem(TOKEN);
+    res = await fetch(API + path, {
       method,
-      headers: { ...(method === 'POST' && { 'X-Exchange-Gift': '1' }), ...headers },
+      headers: { ...(method === 'POST' && { 'X-Exchange-Gift': '1' }), ...(token && { 'X-Session': token }), ...(json && { 'Content-Type': 'application/json' }), ...headers },
       body: json ? JSON.stringify(json) : body,
     });
   } catch {
@@ -97,6 +99,7 @@ const topBar = (page = 'home') => h('header', { class: 'top' },
   h('span', { class: 'who' }, state.name),
   h('button', { type: 'button', class: 'link', onclick: async () => {
     await api('POST', '/api/logout').catch(() => {});
+    localStorage.removeItem(TOKEN);
     draft = null;
     goHome();
   } }, 'Đăng xuất'));
@@ -143,7 +146,7 @@ function loginScreen() {
   const intro = h('div', { class: 'intro' },
     heading(BRAND),
     h('p', { class: 'soft' }, empty ? 'Chưa có danh sách người chơi, bạn quay lại sau nhé.' : 'Đăng nhập để biết bạn sẽ tặng quà cho ai.'));
-  const notReady = !adminReady && warning('Chưa đặt password Admin. Người cài web thêm ADMIN_PASSWORD vào file .env rồi khởi động lại web.');
+  const notReady = !adminReady && warning('Chưa đặt password Admin. Người cài web đặt secret ADMIN_PASSWORD trên Supabase.');
   const page = (...content) => ({ title: 'Đăng nhập', el: h('div', { class: 'page no-top' }, h('main', null, openEnvelope(h('div', { class: 'stack form' }, content), 'narrow'))) });
   if (empty && !adminReady) return page(intro, notReady);
 
@@ -169,7 +172,8 @@ function loginScreen() {
       password.control.select();
     }, async () => {
       const who = select.value === 'admin' ? { admin: true } : { id: select.value.slice('player:'.length) };
-      await api('POST', '/api/login', { json: { ...who, password: password.control.value } });
+      const { token } = await api('POST', '/api/login', { json: { ...who, password: password.control.value } });
+      localStorage.setItem(TOKEN, token);
       await goHome();
     }));
   } }, name.el, password.el, submit),
@@ -288,7 +292,7 @@ function adminScreen() {
           state.paired && h('a', { class: 'button', href: '#danh-sach' }, 'Xem danh sách tặng - nhận'),
           state.paired && h('button', { type: 'button', class: 'button-line', onclick: () => againDialog(pair(true)) }, 'Ghép lại'),
           h('button', { type: 'button', class: state.total ? 'button-line' : 'button wide', onclick: picker.open }, 'Import Excel'),
-          !state.total && h('a', { class: 'link', href: '/api/template', download: 'mau-danh-sach.xlsx' }, 'Tải file mẫu'),
+          !state.total && h('button', { type: 'button', class: 'link', onclick: downloadTemplate }, 'Tải file mẫu'),
           picker.input),
         slot.el,
         state.paired && h('section', { class: 'game-start', 'aria-labelledby': 'game-title' },
@@ -503,13 +507,20 @@ function changeView({ total, changes, paired, viewed, deletesResults, deletesGam
 
 // ---------- chuyển màn hình ----------
 
+async function downloadTemplate() {
+  const res = await fetch(`${API}/api/template`).catch(() => null);
+  if (!res?.ok) return alert('Không tải được file mẫu, bạn thử lại nhé.');
+  const url = URL.createObjectURL(await res.blob());
+  h('a', { href: url, download: 'mau-danh-sach.xlsx' }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 async function goHome() {
   if (location.hash) history.pushState(null, '', location.pathname);
   await load();
 }
 
 async function load() {
-  clearTimeout(retry);
   try {
     take(await api('GET', '/api/state'));
     if (mustSeeGame()) return openGame();
@@ -680,26 +691,29 @@ function setOffline(offline) {
   drawGame();
 }
 
-/** Giữ một kết nối để nhận dữ liệu ngay khi có thay đổi. `again` để nối lại từ đầu. */
+/** Hỏi máy chủ định kỳ để nhận thay đổi. `again` để hỏi ngay. */
 function connect(again = false) {
-  if (state?.view !== 'home' || again) { live?.close(); live = null; }
+  if (state?.view !== 'home' || again) { clearTimeout(live?.timer); live = null; }
   if (state?.view !== 'home' || live) return;
-  const source = new EventSource('/api/events');
-  live = source;
-  source.onmessage = (e) => { setOffline(false); receive(JSON.parse(e.data)); };
-  source.onerror = () => {
-    if (live !== source) return;
-    setOffline(true);
-    // Trình duyệt tự nối lại khi mất mạng. Nếu nó bỏ cuộc, ví dụ vì hết phiên đăng nhập, thì tự hỏi lại máy chủ.
-    if (source.readyState !== EventSource.CLOSED) return;
-    live = null;
-    askAgain();
+  const poll = {};
+  live = poll;
+  const run = async () => {
+    if (!document.hidden) {
+      try {
+        const fresh = await api('GET', '/api/state');
+        if (live !== poll) return;
+        setOffline(false);
+        // Không có gì đổi thì chỉ chỉnh lại đồng hồ, khỏi vẽ lại màn hình
+        if (fresh.view === 'home' && fresh.rev === state?.rev) take(fresh); else receive(fresh);
+      } catch (e) {
+        if (!(e instanceof ApiError)) throw e;
+        if (live !== poll) return;
+        setOffline(true);
+      }
+    }
+    if (live === poll && state?.view === 'home') poll.timer = setTimeout(run, state.game?.phase === 'play' ? 1500 : 3000);
   };
-}
-
-function askAgain() {
-  clearTimeout(retry);
-  retry = setTimeout(async () => { if (await refresh()) connect(); else askAgain(); }, 2000);
+  poll.timer = setTimeout(run, again ? 0 : 1500);
 }
 
 addEventListener('hashchange', load);

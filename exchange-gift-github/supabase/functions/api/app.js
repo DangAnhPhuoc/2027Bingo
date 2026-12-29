@@ -1,50 +1,45 @@
-// Máy chủ web: các trang tĩnh trong public/ và API dưới /api/.
-import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
-import { extname, join } from 'node:path';
-import { setTimeout as wait } from 'node:timers/promises';
-import { checkPassword, hashPassword, sameSecret, Sessions, SESSION_SECONDS } from './auth.js';
+// Chạy trong Supabase Edge Function. Không giữ kết nối hay hẹn giờ được:
+// trình duyệt tự hỏi máy chủ định kỳ, còn lượt hết giờ được xử lý ở yêu cầu kế tiếp.
+import { Buffer } from 'node:buffer';
+import { checkPassword, hashPassword, sameSecret, newToken, tokenKey, SESSION_TIME } from './auth.js';
 import { autoDish, begin, confirmBoard, currentPlayer as eater, drawOrder, eat, isBoard, isDish, isPaused, newGame, pause, reopenBoard, resume, TURN_MS, viewGame } from './game.js';
 import { explainStuck, makePairs } from './pairing.js';
 import { diffRoster, idKey, readRoster, templateWorkbook } from './roster.js';
-import { Store } from './store.js';
 
-const PUBLIC = join(import.meta.dirname, '..', 'public');
-const FILES = new Set(['index.html', 'style.css', 'app.js', 'board.js', 'dishes.js', 'dom.js', 'envelope.js', 'game.js', 'icon.svg']);
-const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml' };
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const MAX_JSON = 10 * 1024;
 const MAX_XLSX = 5 * 1024 * 1024;
-const COOKIE = 'exchange_gift';
-// Admin không nằm trong danh sách người chơi. Dùng Symbol để không id nào trong Excel trùng được.
-const ADMIN = Symbol('admin');
-const HEARTBEAT = 25_000;
+// Admin không nằm trong danh sách người chơi. Id trong Excel luôn là chữ, nên số 0 không trùng ai.
+const ADMIN = 0;
 // Món gửi lên đúng giây cuối vẫn kịp tới máy chủ trước khi máy chọn giúp
 const GRACE = 600;
-
-const HEADERS = {
-  'Content-Security-Policy': "default-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
-  'X-Content-Type-Options': 'nosniff',
-  'Referrer-Policy': 'no-referrer',
-};
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 class HttpError extends Error {
   constructor(status, message, extra = {}) { super(message); this.status = status; this.extra = extra; }
 }
 
-export function createApp({ dataDir, adminPassword = '', turnMs = TURN_MS }) {
-  const store = new Store(dataDir);
-  const sessions = new Sessions();
-  const streams = new Map(); // kết nối đang mở của từng tab → token đăng nhập
-  // Số tăng dần, để trình duyệt bỏ qua dữ liệu cũ tới trễ. Bắt đầu từ giờ hiện tại nên vẫn tăng sau khi khởi động lại.
-  let rev = Date.now();
-  let turnTimer = null;
+// Mỗi yêu cầu làm việc trên một bản chụp dữ liệu, gồm cả phiên đăng nhập
+function createRoutes(store, adminPassword, turnMs) {
+  const live = () => Object.entries(store.state.sessions).filter(([, s]) => s.expires > Date.now());
+  const sessions = {
+    create(playerId) {
+      const token = newToken();
+      store.save({ sessions: { ...Object.fromEntries(live()), [tokenKey(token)]: { playerId, expires: Date.now() + SESSION_TIME } } });
+      return token;
+    },
+    find: (token) => (token ? Object.fromEntries(live())[tokenKey(token)]?.playerId ?? null : null),
+    remove(token) {
+      if (sessions.find(token) !== null) store.save({ sessions: Object.fromEntries(live().filter(([k]) => k !== tokenKey(token))) });
+    },
+    removePlayers(ids) { store.save({ sessions: Object.fromEntries(live().filter(([, s]) => !ids.has(s.playerId))) }); },
+  };
 
   const find = (id) => store.state.players.find((p) => idKey(p.id) === idKey(id));
   const isEmpty = () => store.state.players.length === 0;
   const viewedCount = () => store.state.pairing?.viewed.length ?? 0;
 
-  const token = (req) => /(?:^|;\s*)exchange_gift=([\w-]+)/.exec(req.headers.cookie ?? '')?.[1];
+  const token = (req) => req.headers['x-session'];
   /** Tài khoản của một phiên đăng nhập: Admin, một người chơi, hoặc null. */
   const account = (session) => {
     const id = sessions.find(session);
@@ -79,7 +74,7 @@ export function createApp({ dataDir, adminPassword = '', turnMs = TURN_MS }) {
     const admin = Boolean(me.admin);
     return {
       view: 'home',
-      rev,
+      rev: store.rev(),
       name: me.name,
       admin,
       paired: Boolean(pairing),
@@ -89,41 +84,14 @@ export function createApp({ dataDir, adminPassword = '', turnMs = TURN_MS }) {
     };
   };
 
-  /** Lưu dữ liệu mới rồi báo cho mọi màn hình đang mở. */
-  function commit(changes) {
-    store.save({ ...store.state, ...changes });
-    rev++;
-    startTurnTimer();
-    broadcast();
-  }
-
-  function broadcast() {
-    const names = labels();
-    for (const [res, session] of streams) {
-      const me = account(session);
-      // Đã đăng xuất: đóng kết nối, trình duyệt nối lại sẽ nhận 401 và về trang đăng nhập
-      if (me) res.write(`data: ${JSON.stringify(homeFor(me, names))}\n\n`); else res.end();
-    }
-  }
-
-  function startTurnTimer() {
-    clearTimeout(turnTimer);
-    const { game } = store.state;
-    if (game?.phase !== 'play' || isPaused(game)) return;
-    turnTimer = setTimeout(() => store.exclusive(() => {
-      if (store.state.game !== game) return; // vừa có người chọn món hoặc admin vừa tạm dừng
-      commit({ game: eat(game, autoDish(game), { now: Date.now(), turnMs, auto: true }) });
-    }).catch((e) => console.error(new Date().toISOString(), 'hết giờ lượt chơi', e)), Math.max(0, game.clock.ends - Date.now()) + GRACE);
-  }
+  const commit = (changes) => store.save(changes);
 
   /** Một thao tác trong ván chơi: `work` nhận ván đang có và trả về ván mới. */
   const play = (right, work) => async (req) => {
     const data = await readJson(req);
-    return store.exclusive(() => {
-      const me = right(req);
+    const me = right(req);
       commit({ game: work(store.state.game ?? null, me, data) });
       return homeFor(me);
-    });
   };
   const needPhase = (game, phase) => {
     if (game?.phase !== phase) fail(409, 'Trò chơi vừa chuyển sang bước khác.');
@@ -163,16 +131,6 @@ export function createApp({ dataDir, adminPassword = '', turnMs = TURN_MS }) {
       return homeFor(me);
     },
 
-    /** Kết nối giữ mở: mỗi khi dữ liệu đổi, máy chủ gửi ngay phần mà người này được thấy. */
-    'GET /api/events': (req, res) => {
-      const me = needLogin(req);
-      res.writeHead(200, { ...HEADERS, 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
-      res.write(`retry: 2000\n\ndata: ${JSON.stringify(homeFor(me))}\n\n`);
-      streams.set(res, token(req));
-      const beat = setInterval(() => res.write(':\n\n'), HEARTBEAT);
-      res.on('close', () => { clearInterval(beat); streams.delete(res); });
-    },
-
     'POST /api/login': async (req, res) => {
       const { admin, id, password } = await readJson(req);
       if (admin === true) {
@@ -181,25 +139,21 @@ export function createApp({ dataDir, adminPassword = '', turnMs = TURN_MS }) {
           await wait(1000); // làm chậm việc dò password
           fail(401, 'Sai password, bạn nhập lại nhé', { field: 'password' });
         }
-        setCookie(res, sessions.create(ADMIN), SESSION_SECONDS);
-        return { ok: true };
+        return { ok: true, token: sessions.create(ADMIN) };
       }
       const player = typeof id === 'string' ? find(id) : null;
       if (!player || typeof password !== 'string' || !(await checkPassword(password, player.password))) {
         fail(401, 'Sai password, bạn nhập lại nhé', { field: 'password' });
       }
-      setCookie(res, sessions.create(player.id), SESSION_SECONDS);
-      return { ok: true };
+      return { ok: true, token: sessions.create(player.id) };
     },
 
     'POST /api/logout': (req, res) => {
       sessions.remove(token(req));
-      setCookie(res, '', 0);
-      broadcast();
       return { ok: true };
     },
 
-    'POST /api/random': (req) => store.exclusive(() => {
+    'POST /api/random': (req) => {
       const me = needPlayer(req);
       const { pairing } = store.state;
       if (!pairing) fail(409, 'Admin chưa ghép cặp, bạn quay lại sau nhé.');
@@ -207,11 +161,10 @@ export function createApp({ dataDir, adminPassword = '', turnMs = TURN_MS }) {
         commit({ pairing: { ...pairing, viewed: [...pairing.viewed, me.id] } });
       }
       return resultFor(me);
-    }),
+    },
 
     'POST /api/pair': async (req) => {
       const { again } = await readJson(req);
-      return store.exclusive(() => {
         needAdmin(req);
         const { players, pairing } = store.state;
         if (isEmpty()) fail(409, 'Chưa có danh sách người chơi.');
@@ -222,7 +175,6 @@ export function createApp({ dataDir, adminPassword = '', turnMs = TURN_MS }) {
         }
         commit({ pairing: { at: new Date().toISOString(), pairs: made.pairs, viewed: [] } });
         return { ok: true };
-      });
     },
 
     'GET /api/pairs': (req) => {
@@ -297,9 +249,7 @@ export function createApp({ dataDir, adminPassword = '', turnMs = TURN_MS }) {
       return paused === true ? pause(game, Date.now()) : resume(game, Date.now());
     }),
 
-    'GET /api/template': (req, res) => {
-      send(res, 200, templateWorkbook(), { 'Content-Type': XLSX, 'Content-Disposition': 'attachment; filename="mau-danh-sach.xlsx"' });
-    },
+    'GET /api/template': () => new Response(templateWorkbook(), { headers: { 'Content-Type': XLSX } }),
 
     'POST /api/import/preview': async (req) => {
       needAdmin(req);
@@ -309,7 +259,6 @@ export function createApp({ dataDir, adminPassword = '', turnMs = TURN_MS }) {
     'POST /api/import/confirm': async (req, res, url) => {
       needAdmin(req);
       const buf = await readBody(req, MAX_XLSX);
-      return store.exclusive(async () => {
         needAdmin(req);
         const roster = readRoster(buf);
         const check = await review(roster);
@@ -334,66 +283,101 @@ export function createApp({ dataDir, adminPassword = '', turnMs = TURN_MS }) {
         // Không còn kết quả ghép cặp thì ván chơi và thứ tự đổi quà cũng hết ý nghĩa
         commit({ players, ...(check.deletesResults && { pairing: null, game: null }) });
         return { ok: true, total: players.length };
-      });
     },
   };
 
-  async function handle(req, res) {
-    const url = new URL(req.url, 'http://localhost');
-    if (!url.pathname.startsWith('/api/')) return sendFile(req, res, url.pathname);
-    const route = routes[`${req.method} ${url.pathname}`];
-    if (!route) fail(404, 'Không có chức năng này.');
-    // Trang web khác không gửi được header riêng này, nên không thể bấm hộ người chơi
-    if (req.method === 'POST' && req.headers['x-exchange-gift'] !== '1') fail(403, 'Yêu cầu không hợp lệ.');
-    const body = await route(req, res, url);
-    if (!res.headersSent) sendJson(res, 200, body);
+  return routes;
+}
+
+/** Chọn giúp cho mọi lượt đã quá giờ, lượt sau tính tiếp từ lúc lượt trước hết. */
+function catchUp(game, turnMs) {
+  let next = game;
+  while (next?.phase === 'play' && !isPaused(next) && Date.now() >= next.clock.ends + GRACE) {
+    next = eat(next, autoDish(next), { now: next.clock.ends + GRACE, turnMs, auto: true });
   }
+  return next;
+}
 
-  // Máy chủ vừa khởi động lại giữa ván: mọi người phải đăng nhập lại, nên tạm dừng và cho lượt này đủ giờ
-  if (store.state.game?.phase === 'play') store.save({ ...store.state, game: { ...store.state.game, clock: { left: turnMs } } });
-
-  const server = createServer((req, res) => {
-    handle(req, res).catch((e) => {
-      if (!(e instanceof HttpError)) console.error(new Date().toISOString(), req.method, req.url.split('?')[0], e);
-      if (res.headersSent) return res.destroy();
-      const known = e instanceof HttpError;
-      sendJson(res, known ? e.status : 500, { message: known ? e.message : 'Máy chủ gặp lỗi, bạn thử lại sau nhé.', ...(known && e.extra) });
-    });
+/**
+ * db.load() trả về { version, data }.
+ * db.save(data, version) chỉ ghi khi version chưa đổi, trả về false nếu có người vừa ghi trước.
+ */
+export function createHandler({ db, adminPassword = '', allowedOrigin, turnMs = TURN_MS }) {
+  const cors = {
+    'Access-Control-Allow-Origin': allowedOrigin,
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'content-type, x-exchange-gift, x-session, x-setup-code',
+    'Access-Control-Max-Age': '86400',
+    Vary: 'Origin',
+  };
+  const json = (status, data) => new Response(JSON.stringify(data), {
+    status, headers: { ...cors, 'Cache-Control': 'no-store', 'Content-Type': 'application/json; charset=utf-8' },
   });
-  server.on('close', () => clearTimeout(turnTimer));
-  return server;
+
+  return async function handle(request) {
+    try {
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+      const url = new URL(request.url);
+      const key = `${request.method} ${url.pathname}`;
+      const headers = Object.fromEntries(request.headers);
+      // Trang web khác không được phép gửi header riêng này, nên không thể bấm hộ người chơi
+      if (request.method === 'POST' && headers['x-exchange-gift'] !== '1') fail(403, 'Yêu cầu không hợp lệ.');
+      const bytes = await readAll(request, url.pathname.startsWith('/api/import/') ? MAX_XLSX : MAX_JSON);
+
+      // Có người ghi trước thì đọc lại và làm lại từ đầu
+      for (let attempt = 0; attempt < 40; attempt++) {
+        const { version, data } = await db.load();
+        let changed = false;
+        const store = {
+          state: { players: [], pairing: null, game: null, sessions: {}, ...data },
+          save(next) { this.state = { ...this.state, ...next }; changed = true; },
+          // Số tăng dần, để trình duyệt bỏ qua dữ liệu cũ tới trễ
+          rev: () => version + (changed ? 1 : 0),
+        };
+        // Lượt đã hết giờ thì chọn giúp và lưu trước, dù yêu cầu này có thành công hay không
+        const game = catchUp(store.state.game, turnMs);
+        if (game !== store.state.game) {
+          await db.save({ ...store.state, game }, version);
+          continue;
+        }
+        const route = createRoutes(store, adminPassword, turnMs)[key];
+        if (!route) fail(404, 'Không có chức năng này.');
+        const result = await route({ headers, bytes }, null, url);
+        if (changed && !(await db.save(store.state, version))) {
+          await wait(Math.random() * Math.min(400, 20 * (attempt + 1)));
+          continue;
+        }
+        if (result instanceof Response) {
+          for (const [k, v] of Object.entries(cors)) result.headers.set(k, v);
+          return result;
+        }
+        return json(200, result);
+      }
+      return fail(503, 'Máy chủ đang bận, bạn thử lại nhé.');
+    } catch (e) {
+      const known = e instanceof HttpError;
+      if (!known) console.error(e);
+      return json(known ? e.status : 500, { message: known ? e.message : 'Máy chủ gặp lỗi, bạn thử lại sau nhé.', ...(known && e.extra) });
+    }
+  };
 }
 
 function fail(status, message, extra) { throw new HttpError(status, message, extra); }
 
-function send(res, status, body, headers) {
-  res.writeHead(status, { ...HEADERS, 'Cache-Control': 'no-store', ...headers });
-  res.end(body);
-}
-
-const sendJson = (res, status, body) => send(res, status, JSON.stringify(body), { 'Content-Type': 'application/json; charset=utf-8' });
-
-async function sendFile(req, res, path) {
-  const name = path === '/' ? 'index.html' : path.slice(1);
-  if (!FILES.has(name)) fail(404, 'Không có trang này.');
-  if (req.method !== 'GET' && req.method !== 'HEAD') fail(405, 'Yêu cầu không hợp lệ.');
-  const body = await readFile(join(PUBLIC, name));
-  send(res, 200, req.method === 'HEAD' ? undefined : body, { 'Content-Type': `${TYPES[extname(name)]}; charset=utf-8`, 'Cache-Control': 'no-cache' });
-}
-
-function setCookie(res, value, seconds) {
-  res.setHeader('Set-Cookie', `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${seconds}`);
-}
-
-async function readBody(req, limit) {
+async function readAll(request, limit) {
   const chunks = [];
   let size = 0;
-  for await (const chunk of req) {
+  for await (const chunk of request.body ?? []) {
     size += chunk.length;
     if (size > limit) fail(413, 'File quá lớn, tối đa 5 MB.');
     chunks.push(chunk);
   }
   return Buffer.concat(chunks);
+}
+
+function readBody(req, limit) {
+  if (req.bytes.length > limit) fail(413, 'File quá lớn, tối đa 5 MB.');
+  return req.bytes;
 }
 
 async function readJson(req) {

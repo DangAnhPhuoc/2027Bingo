@@ -1,7 +1,7 @@
 // Luật trò chơi "Ai ăn nhiều món hơn?". Mỗi hàm nhận một ván và trả về ván mới, không sửa ván cũ.
 import { randomInt, randomUUID } from 'node:crypto';
-import { CELLS, missingCount } from '../public/board.js';
-import { DISHES } from '../public/dishes.js';
+import { CELLS, missingCount } from './board.js';
+import { DISHES } from './dishes.js';
 import { shuffle } from './pairing.js';
 
 export const TURN_MS = 60_000;

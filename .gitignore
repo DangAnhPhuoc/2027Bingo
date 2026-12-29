@@ -1,0 +1,5 @@
+.env
+*.xlsx
+data/
+data.bak/
+**/supabase/.temp/

@@ -6,7 +6,6 @@
   "type": "module",
   "engines": { "node": ">=22.13" },
   "scripts": {
-    "start": "node server.js",
     "test": "node --test --test-timeout=30000 \"test/*.test.js\""
   }
 }

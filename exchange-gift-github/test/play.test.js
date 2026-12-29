@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
-import { createApp } from '../lib/app.js';
+import { createApp } from './harness.js';
 import { NAMES, sampleRows, workbook } from './helpers.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'exchange-gift-game-'));
@@ -146,16 +146,12 @@ test('ăn đúng lượt, tạm dừng, hết giờ thì máy chọn', async () 
   await until(() => screens[players.indexOf(second)].last().game.last?.auto, 'màn hình báo máy vừa chọn');
 });
 
-test('khởi động lại giữa ván: tạm dừng, đăng nhập lại rồi chơi tiếp', async () => {
-  await stop();
-  await Promise.all([adminScreen, ...screens].map((s) => s.done));
+test('không ai mở web một lúc lâu: lần hỏi kế tiếp chọn giúp đủ các lượt đã quá giờ', async () => {
+  await Promise.all([adminScreen, ...screens].map((s) => s.done).concat(stop()));
   await start();
-  await wait(TURN + 900);
-  assert.equal(saved().game.eaten.length, 2, 'không tự chơi khi chưa ai đăng nhập lại');
+  await wait((TURN + 600) * 3);
   await loginAll();
-  const { game } = (await admin.get('/api/state')).data;
-  assert.deepEqual([game.paused, game.remaining], [true, TURN]);
-  assert.equal((await admin.post('/api/game/pause', { paused: false })).status, 200);
+  assert.ok(saved().game.eaten.length >= 4, String(saved().game.eaten.length));
 });
 
 test('chơi tới khi đủ bảng xếp hạng, rồi danh sách tặng - nhận xếp theo lượt', async () => {
