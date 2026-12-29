@@ -193,6 +193,23 @@ test('ván mới thay bảng xếp hạng cũ; ghép lại không làm mất vá
   assert.equal((await admin.get('/api/pairs')).data.byTurn, false);
 });
 
+test('admin bắt đầu lại giữa ván: xoá ván đang chơi, giữ kết quả ghép cặp', async () => {
+  const [an, binh] = players;
+  await an.post('/api/game/confirm', { board: board(0) });
+  await binh.post('/api/game/confirm', { board: board(1) });
+  await admin.post('/api/game/order', { waiting: NAMES });
+  await admin.post('/api/game/begin');
+  const { id } = saved().game;
+  const { pairing } = saved();
+  assert.equal((await an.post('/api/game/start', { restart: id })).status, 403, 'player không bắt đầu lại được');
+  assert.equal((await admin.post('/api/game/start', { restart: 'van-cu' })).status, 409);
+  const res = await admin.post('/api/game/start', { restart: id });
+  assert.deepEqual([res.status, res.data.game.phase, res.data.game.confirmed], [200, 'arrange', 0]);
+  assert.notEqual(saved().game.id, id);
+  assert.deepEqual([saved().game.eaten, saved().game.ranks, saved().pairing], [[], {}, pairing]);
+  assert.equal((await admin.post('/api/game/start', { restart: id })).status, 409, 'bấm hai lần không mở thêm ván');
+});
+
 test('import lại: chỉ đổi wishlist thì giữ ván chơi, đổi danh sách người thì xóa', async () => {
   const { id } = saved().game;
   const wishlist = workbook(sampleRows({ edit: (r) => (r[0] === 'P05' ? r.with(3, 'Sách') : r) }));

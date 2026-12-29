@@ -136,7 +136,8 @@ function adminStrip({ game }, ui, actions) {
       h('div', { class: 'strip-buttons' },
         game.phase === 'done' && h('a', { class: 'button', href: '#danh-sach' }, 'Xem danh sách tặng - nhận'),
         game.phase === 'order' && h('button', { type: 'button', class: 'button-line', disabled: ui.sending, onclick: () => actions.send('/api/game/order') }, 'Random lại'),
-        h('button', { type: 'button', class: strong ? 'button' : 'button-line', disabled: ui.sending || tooFew, onclick }, label))),
+        h('button', { type: 'button', class: strong ? 'button' : 'button-line', disabled: ui.sending || tooFew, onclick }, label),
+        game.phase !== 'done' && h('button', { type: 'button', class: 'button-line', disabled: ui.sending, onclick: actions.askRestart }, 'Bắt đầu lại'))),
     game.phase === 'order' && h('ol', { class: 'whole-order' }, game.order.map((name, i) => h('li', null, h('b', null, i + 1), h('span', null, name)))));
 }
 
@@ -340,6 +341,12 @@ export function gameActions({ ui, getState, redraw, send, openDialog, seconds })
       if (!waiting.length) return send('/api/game/order', { waiting });
       ask(`Loại ${waiting.length} người khỏi ván này?`, `${list(waiting)} chưa xác nhận ma trận. Họ không được chơi ván này và đổi quà sau cùng.`,
         'Loại và random thứ tự', 'Chờ thêm', () => send('/api/game/order', { waiting }));
+    },
+
+    askRestart() {
+      const { id } = getState().game;
+      ask('Bắt đầu lại ván này?', 'Ma trận, các món đã ăn và bảng xếp hạng của ván này bị xóa. Mọi người phải xếp ma trận lại. Kết quả ghép cặp vẫn giữ nguyên.',
+        'Bắt đầu lại', 'Chơi tiếp', () => send('/api/game/start', { restart: id }));
     },
 
     askNew: () => ask('Chơi ván mới?', 'Bảng xếp hạng hiện tại bị xóa. Thứ tự đổi quà tính theo ván mới.', 'Chơi ván mới', 'Giữ kết quả', () => send('/api/game/start', { again: true })),

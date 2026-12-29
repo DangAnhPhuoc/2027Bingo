@@ -50,6 +50,8 @@ Admin chỉ quản lý, không đổi quà và không chơi. Admin muốn chơi 
 5. Bấm **Bắt đầu trò chơi**. Khi có ít nhất 2 người xác nhận ma trận thì bấm **Random thứ tự chọn món**, sau đó **Bắt đầu ăn**.
 6. Trong ván có thể **Tạm dừng** / **Tiếp tục**. Chơi xong, **Danh sách tặng - nhận** xếp theo lượt đổi quà.
 
+   Muốn chơi lại từ đầu giữa ván thì bấm **Bắt đầu lại**. Mọi người xếp ma trận lại, kết quả ghép cặp vẫn giữ nguyên.
+
 Lưu ý:
 
 - Muốn thêm hoặc bớt người thì sửa file Excel rồi import lại, file mới thay cả danh sách. Việc này xóa kết quả ghép cặp và trò chơi, web hỏi trước khi xóa.

@@ -231,7 +231,12 @@ function createRoutes(store, adminPassword, turnMs) {
       };
     },
 
-    'POST /api/game/start': play(needAdmin, (game, me, { again }) => {
+    /** `restart` là id của ván admin đang thấy: bỏ ván đó dù đang chơi dở và mở ván mới. */
+    'POST /api/game/start': play(needAdmin, (game, me, { again, restart }) => {
+      if (restart !== undefined) {
+        if (!game || game.id !== restart) fail(409, 'Trò chơi vừa chuyển sang ván khác.');
+        return newGame();
+      }
       if (!store.state.pairing) fail(409, 'Ghép cặp trước rồi hãy bắt đầu trò chơi.');
       if (game && !(game.phase === 'done' && again === true)) fail(409, 'Trò chơi đã bắt đầu rồi.');
       return newGame();
