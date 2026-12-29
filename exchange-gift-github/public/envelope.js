@@ -104,11 +104,8 @@ function smallEnvelope(i) {
 /**
  * Bao có hiệu ứng: thẻ chui vào bao, 10 bao xáo trộn, một bao bay ra, mở nắp, thẻ kết quả trượt lên.
  * Trong lúc xáo không hiện tên ai, để player đặc biệt không biết mình chỉ random trong một nhóm.
- * @param again xem lại kết quả cũ: bắt đầu từ bao đóng kín và không ghi "random", vì người nhận không đổi
- * @param onPhase gọi khi hiệu ứng sang giai đoạn mới, để phát tiếng
  */
-export function randomStage(content, { again = false, onPhase } = {}) {
-  const working = again ? 'Đang mở bao lì xì…' : 'Đang random…';
+export function randomStage(content) {
   const smalls = SPOTS.map((_, i) => smallEnvelope(i));
   const confetti = CONFETTI.map((_, i) => h('span', { class: i % 3 === 0 ? 'bit coin-bit' : `bit petal-${(i % 4) % 3}` }));
   const status = h('p', { class: 'shuffling', role: 'status' });
@@ -128,8 +125,7 @@ export function randomStage(content, { again = false, onPhase } = {}) {
 
   function show(phase, step) {
     const small = phase === 'gather' || phase === 'shuffle' || phase === 'choose';
-    const raised = small || phase === 'drop' || phase === 'zoom';
-    const closed = raised || phase === 'sealed';
+    const closed = small || phase === 'drop' || phase === 'zoom';
     const out = phase === 'open' || phase === 'done';
     root.dataset.phase = phase;
 
@@ -138,7 +134,7 @@ export function randomStage(content, { again = false, onPhase } = {}) {
       let [x, y, turn] = SPOTS[spot];
       let scale = 1;
       let opacity = small ? 1 : 0;
-      if (phase === 'idle' || phase === 'sealed' || phase === 'drop') { x = 0; y = 0; turn = 0; scale = 0.9; }
+      if (phase === 'idle' || phase === 'drop') { x = 0; y = 0; turn = 0; scale = 0.9; }
       if (phase === 'choose' || phase === 'zoom' || out) {
         if (i === CHOSEN) { x = 0; y = 0; turn = 0; scale = phase === 'choose' ? 1.35 : 4; }
         else { opacity = 0; x *= 1.5; y *= 1.9; }
@@ -157,10 +153,10 @@ export function randomStage(content, { again = false, onPhase } = {}) {
       transform: `rotate(${out ? (i * 47) % 360 : 0}deg)`,
     }));
 
-    status.textContent = raised ? working : '';
+    status.textContent = closed ? 'Đang random…' : '';
     status.style.opacity = small ? 1 : 0;
     move(big, BIG_MOVE[phase], {
-      transform: `translateY(${raised ? 'calc(-260px - var(--grow))' : '0px'}) scale(${small ? 0.2 : 1})`,
+      transform: `translateY(${closed ? 'calc(-260px - var(--grow))' : '0px'}) scale(${small ? 0.2 : 1})`,
       opacity: small ? 0 : 1,
     });
     move(card, CARD_MOVE[phase], { transform: `translateY(${closed ? 100 : 0}%)` });
@@ -168,18 +164,12 @@ export function randomStage(content, { again = false, onPhase } = {}) {
     move(flapF, FRONT_FLAP_MOVE[phase], { transform: `scaleY(${closed ? 1 : 0})` });
   }
 
-  show(again ? 'sealed' : 'idle', 0);
+  show('idle', 0);
 
   return {
     root,
     /** Chạy hiệu ứng rồi hiện `result` trên thẻ. Xong khi hiệu ứng kết thúc. */
     play(result) {
-      if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        body.replaceChildren(result);
-        show('done', 6);
-        onPhase?.('open', 6);
-        return Promise.resolve();
-      }
       const height = root.offsetHeight;
       return new Promise((resolve) => {
         timers = TIMELINE.map(([time, phase, step]) => setTimeout(() => {
@@ -189,7 +179,6 @@ export function randomStage(content, { again = false, onPhase } = {}) {
             root.style.setProperty('--grow', `${root.offsetHeight - height}px`);
           }
           show(phase, step);
-          onPhase?.(phase, step);
           if (phase === 'done') resolve();
         }, time));
       });

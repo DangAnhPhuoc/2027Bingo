@@ -41,17 +41,6 @@ export function syncUi(ui, { name, game }) {
   return true;
 }
 
-/** Tiếng cần phát khi ván chơi chuyển từ `before` sang `game`. Vừa vào web thì chưa biết trước đó ra sao, nên không báo thắng. */
-export function gameSounds(before, game) {
-  if (!game) return [];
-  const old = before?.id === game.id ? before : null;
-  const winners = ({ ranks = [] }) => ranks.length;
-  return [
-    old && winners(game) > winners(old) && 'win',
-    isMyTurn(game) && !(old && isMyTurn(old)) && 'turn',
-  ].filter(Boolean);
-}
-
 // ---------- câu chữ ----------
 
 const list = (names) => (names.length < 2 ? names.join() : `${names.slice(0, -1).join(', ')} và ${names[names.length - 1]}`);
@@ -147,8 +136,9 @@ function adminStrip({ game }, ui, actions) {
       h('div', { class: 'strip-buttons' },
         game.phase === 'done' && h('a', { class: 'button', href: '#danh-sach' }, 'Xem danh sách tặng - nhận'),
         game.phase === 'order' && h('button', { type: 'button', class: 'button-line', disabled: ui.sending, onclick: () => actions.send('/api/game/order') }, 'Random lại'),
-        h('button', { type: 'button', class: strong ? 'button' : 'button-line', disabled: ui.sending || tooFew, onclick }, label))),
-    game.phase !== 'done' && h('button', { type: 'button', class: 'link', disabled: ui.sending, onclick: actions.askRestart }, 'Bắt đầu lại trò chơi'),
+        h('button', { type: 'button', class: strong ? 'button' : 'button-line', disabled: ui.sending || tooFew, onclick }, label),
+        game.phase !== 'done' && h('button', { type: 'button', class: 'button-line', disabled: ui.sending, onclick: actions.askRestart }, 'Bắt đầu lại'),
+        h('button', { type: 'button', class: 'button-line', disabled: ui.sending, onclick: actions.askClose }, 'Đóng trò chơi'))),
     game.phase === 'order' && h('ol', { class: 'whole-order' }, game.order.map((name, i) => h('li', null, h('b', null, i + 1), h('span', null, name)))));
 }
 
@@ -277,7 +267,6 @@ export function gameScreen(state, ui, actions, topBar) {
             phase === 'done' && !state.admin && h('a', { class: 'button gold', href: '#' }, 'Xem người bạn tặng quà')),
           phase === 'play' && !mine.out && !mine.rank && h('div', { class: 'clock', 'aria-hidden': 'true' }, h('b', { 'data-clock': '' }, actions.seconds()), h('span', null, 'giây'))),
         h('div', { class: 'alerts', role: 'alert' },
-          arranging && game.restarted && !state.admin && h('p', { class: 'info' }, 'Admin vừa bắt đầu lại trò chơi. Ván cũ đã bị xóa, bạn xếp ma trận mới nhé.'),
           ui.offline && h('p', { class: 'warn' }, 'Mất kết nối với máy chủ, đang thử nối lại…'),
           ui.error && h('p', { class: 'warn' }, ui.error)),
         state.admin ? h('div', { class: 'watch' },
@@ -355,15 +344,18 @@ export function gameActions({ ui, getState, redraw, send, openDialog, seconds })
         'Loại và random thứ tự', 'Chờ thêm', () => send('/api/game/order', { waiting }));
     },
 
-    askNew() {
-      const { id } = getState().game;
-      ask('Chơi ván mới?', 'Bảng xếp hạng hiện tại bị xóa. Thứ tự đổi quà tính theo ván mới.', 'Chơi ván mới', 'Giữ kết quả', () => send('/api/game/start', { replace: id }));
-    },
-
     askRestart() {
       const { id } = getState().game;
-      ask('Bắt đầu lại trò chơi?', 'Ma trận, thứ tự chọn món và hạng của ván này bị xóa. Mọi người xếp ma trận lại từ đầu. Kết quả ghép cặp tặng quà vẫn giữ nguyên.',
-        'Bắt đầu lại', 'Giữ ván này', () => send('/api/game/start', { replace: id }));
+      ask('Bắt đầu lại ván này?', 'Ma trận, các món đã ăn và bảng xếp hạng của ván này bị xóa. Mọi người phải xếp ma trận lại. Kết quả ghép cặp vẫn giữ nguyên.',
+        'Bắt đầu lại', 'Chơi tiếp', () => send('/api/game/start', { restart: id }));
     },
+
+    askClose() {
+      const { id, phase } = getState().game;
+      ask('Đóng trò chơi?', `Trò chơi biến mất khỏi màn hình của mọi người cho tới khi bạn bấm "Bắt đầu trò chơi". ${phase === 'done' ? 'Bảng xếp hạng và thứ tự đổi quà bị xóa.' : 'Ván đang chơi bị xóa.'} Kết quả ghép cặp vẫn giữ nguyên.`,
+        'Đóng trò chơi', 'Giữ lại', () => send('/api/game/close', { id }));
+    },
+
+    askNew: () => ask('Chơi ván mới?', 'Bảng xếp hạng hiện tại bị xóa. Thứ tự đổi quà tính theo ván mới.', 'Chơi ván mới', 'Giữ kết quả', () => send('/api/game/start', { again: true })),
   };
 }

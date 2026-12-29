@@ -1,44 +1,29 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { deflateRawSync } from 'node:zlib';
-import { diffRoster, readRoster, templateWorkbook } from '../lib/roster.js';
-import { readFirstSheet, writeWorkbook, XlsxError } from '../lib/xlsx.js';
+import { diffRoster, readRoster, templateWorkbook } from '../supabase/functions/api/roster.js';
+import { readFirstSheet, writeWorkbook, XlsxError } from '../supabase/functions/api/xlsx.js';
 import { HEADER, sampleRows, workbook } from './helpers.js';
 
 const errorsOf = (rows) => Object.fromEntries(readRoster(workbook(rows)).rowErrors.map((e) => [e.line, e.message]));
 
 test('đọc đúng 20 người, giữ dấu tiếng Việt, xuống dòng và ký tự đặc biệt', () => {
-  const rows = sampleRows({ limits: { P02: 'P03, P04' }, edit: (r) => (r[0] === 'P05' ? [...r.slice(0, 3), '<b>Sách</b> & "bút"', 'Dòng 1\nDòng 2', ''] : r) });
+  const rows = sampleRows({ limits: { P02: 'P03, P04' }, edit: (r) => (r[0] === 'P05' ? [...r.slice(0, 3), '<b>Sách</b> & "bút"', ''] : r) });
   const { players, total, rowErrors, fileErrors } = readRoster(workbook(rows));
   assert.equal(total, 20);
   assert.deepEqual([rowErrors, fileErrors], [[], []]);
-  assert.deepEqual(players[1], { line: 3, id: 'P02', name: 'Bình', password: 'thu-p02', wishlist: 'Quà của Bình\nhttps://example.com/P02', message: 'Lời nhắn của Bình', receiverIds: ['P03', 'P04'] });
+  assert.deepEqual(players[1], { line: 3, id: 'P02', name: 'Bình', password: 'thu-p02', wishlist: 'Quà của Bình\nhttps://example.com/P02', receiverIds: ['P03', 'P04'], message: '' });
   assert.equal(players[4].wishlist, '<b>Sách</b> & "bút"');
-  assert.equal(players[4].message, 'Dòng 1\nDòng 2');
-});
-
-test('cột đôi lời: nhận nhiều cách viết, file cũ không có cột này vẫn dùng được', async () => {
-  const read = (name) => readRoster(workbook([['P01', 'An', 'a', 'Cảm ơn nhé'], ['P02', 'Bình', 'b', '']], ['id', 'name', 'password', name]));
-  for (const name of ['đôi lời', ' Đôi Lời ', 'ĐÔI LỜI TỪ', 'doi_loi', 'đôi lời'.normalize('NFD')]) {
-    assert.deepEqual(read(name).players.map((p) => p.message), ['Cảm ơn nhé', ''], name);
-  }
-  const old = read('ghi chú').players;
-  assert.deepEqual(old.map((p) => p.message), ['', '']);
-
-  // Danh sách lưu trước khi có cột này không có `message`
-  const saved = old.map(({ message, ...p }) => p);
-  assert.deepEqual(await diffRoster(saved, old, async () => true), []);
-  assert.deepEqual(await diffRoster(saved, read('đôi lời').players, async () => true), [{ name: 'An', field: 'đôi lời', from: 'Trống', to: 'Cảm ơn nhé', repair: false }]);
 });
 
 test('từng loại lỗi được báo đúng dòng', () => {
   const e = errorsOf([
-    ['P01', 'An', 'a', '', '', ''],
-    ['p01', 'Bình', 'b', '', '', ''],
-    ['', 'Chi', 'c', '', '', ''],
-    ['P04', '', '', '', '', ''],
-    ['P05', 'Hà', 'd', '', '', 'P01, P99'],
-    ['P06', 'Lan', 'e', '', '', 'P01; P06'],
+    ['P01', 'An', 'a', '', ''],
+    ['p01', 'Bình', 'b', '', ''],
+    ['', 'Chi', 'c', '', ''],
+    ['P04', '', '', '', ''],
+    ['P05', 'Hà', 'd', '', 'P01, P99'],
+    ['P06', 'Lan', 'e', '', 'P01; P06'],
   ]);
   assert.deepEqual(e, {
     3: 'Trùng id p01 với dòng 2',
@@ -61,7 +46,7 @@ test('lỗi của cả file', () => {
 test('cột đổi thứ tự, viết hoa, thiếu cột không bắt buộc, còn cột role cũ vẫn đọc được', () => {
   const { players, rowErrors } = readRoster(workbook([['admin', 'a', 'An', 'P01'], ['', 'b', 'Bình', 'P02']], ['Role', ' PASSWORD ', 'Name', 'ID']));
   assert.deepEqual(rowErrors, []);
-  assert.deepEqual(players.map(({ line, ...p }) => p), [{ id: 'P01', name: 'An', password: 'a', wishlist: '', message: '', receiverIds: [] }, { id: 'P02', name: 'Bình', password: 'b', wishlist: '', message: '', receiverIds: [] }]);
+  assert.deepEqual(players.map(({ line, ...p }) => p), [{ id: 'P01', name: 'An', password: 'a', wishlist: '', receiverIds: [], message: '' }, { id: 'P02', name: 'Bình', password: 'b', wishlist: '', receiverIds: [], message: '' }]);
 });
 
 test('ô ở cột quá xa bị bỏ qua, không làm hết bộ nhớ', () => {
@@ -102,7 +87,7 @@ test('so sánh với danh sách đang dùng', async () => {
   const current = read(sampleRows({ limits: { P02: 'P03, P04' } }));
   const next = read([
     ...sampleRows({ limits: { P02: 'p04, P03, P21' }, edit: (r) => (r[0] === 'P07' ? r.with(3, 'Khăn len') : r[0] === 'P10' ? r.with(2, 'moi') : r) }).filter((r) => r[0] !== 'P20'),
-    ['P21', 'Trang', 'x', '', '', ''],
+    ['P21', 'Trang', 'x', '', ''],
   ]);
   const changes = await diffRoster(current, next, async (o, password) => o.password === password);
   assert.deepEqual(changes.map((c) => [c.name, c.field, c.repair]), [
@@ -116,4 +101,13 @@ test('file mẫu có đủ cột và chưa có người chơi', () => {
   const buf = templateWorkbook();
   assert.deepEqual(readFirstSheet(buf)[0].cells.map((c) => c.text), HEADER);
   assert.match(readRoster(buf).fileErrors[0], /chưa có người chơi nào/);
+});
+
+test('cột message: đọc được, đổi message thì không phải ghép lại', async () => {
+  const read = (rows) => readRoster(workbook(rows)).players;
+  const current = read(sampleRows());
+  const next = read(sampleRows({ edit: (r) => (r[0] === 'P02' ? [...r, ' Cảm ơn cậu\nđã tặng tớ! '] : r) }));
+  assert.equal(next[1].message, 'Cảm ơn cậu\nđã tặng tớ!');
+  const old = current.map(({ message, ...p }) => p);
+  assert.deepEqual((await diffRoster(old, next, async () => true)).map((c) => [c.name, c.field, c.repair]), [['Bình', 'message', false]]);
 });

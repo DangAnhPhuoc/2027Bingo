@@ -1,11 +1,10 @@
 import { h, morph } from './dom.js';
 import { barFlap, closedEnvelope, openEnvelope, randomStage } from './envelope.js';
-import { freshUi, GAME, gameActions, gameBand, gameScreen, gameSounds, gameSummary, syncUi } from './game.js';
-
-// Nhạc chỉ là phần thêm: không tải được thì web vẫn chạy, chỉ không có tiếng
-const sound = await import('./sound.js').catch(() => null);
+import { freshUi, GAME, gameActions, gameBand, gameScreen, gameSummary, syncUi } from './game.js';
 
 const BRAND = 'Exchange Gift';
+const API = 'https://ogkzbcmqdpimcmisjdxu.supabase.co/functions/v1';
+const TOKEN = 'exchange_gift_session';
 const FONTS = 'https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Phudu:wght@700;800&display=swap';
 const MAX_FILE = 5 * 1024 * 1024;
 const GAME_HASH = '#tro-choi';
@@ -15,13 +14,11 @@ const app = document.getElementById('app');
 let state = null; // dữ liệu từ /api/state
 let draft = null; // file đang xem trước: { bytes, review, message }
 let notice = ''; // thông báo hiện một lần ở màn hình kế tiếp
-let busy = false; // đang chạy hiệu ứng mở bao
-let opened = false; // lần vào web này đã mở bao rồi, không chạy hiệu ứng nữa
+let busy = false; // đang chạy hiệu ứng Random
 let stopScreen = null;
 let current = null; // màn hình đang hiện: { title, el, update }
 let shown = ''; // phần dữ liệu mà trang chính đang hiện, để biết khi nào phải vẽ lại
-let live = null; // kết nối nhận dữ liệu mới từ máy chủ
-let retry = null;
+let live = null; // vòng hỏi máy chủ định kỳ
 let clockEnd = 0; // đồng hồ của lượt đang chơi hết giờ lúc nào, theo performance.now()
 const ui = freshUi();
 
@@ -34,9 +31,10 @@ class ApiError extends Error {
 async function api(method, path, { json, body, headers } = {}) {
   let res;
   try {
-    res = await fetch(path, {
+    const token = localStorage.getItem(TOKEN);
+    res = await fetch(API + path, {
       method,
-      headers: { ...(method === 'POST' && { 'X-Exchange-Gift': '1' }), ...headers },
+      headers: { ...(method === 'POST' && { 'X-Exchange-Gift': '1' }), ...(token && { 'X-Session': token }), ...(json && { 'Content-Type': 'application/json' }), ...headers },
       body: json ? JSON.stringify(json) : body,
     });
   } catch {
@@ -99,9 +97,9 @@ const topBar = (page = 'home') => h('header', { class: 'top' },
     h('a', { href: '#', 'aria-current': page === 'home' && 'page' }, 'Đổi quà'),
     h('a', { href: GAME_HASH, 'aria-current': page === 'game' && 'page' }, 'Trò chơi')),
   h('span', { class: 'who' }, state.name),
-  sound?.soundButton(),
   h('button', { type: 'button', class: 'link', onclick: async () => {
     await api('POST', '/api/logout').catch(() => {});
+    localStorage.removeItem(TOKEN);
     draft = null;
     goHome();
   } }, 'Đăng xuất'));
@@ -135,10 +133,10 @@ function resultCard({ name, wishlist, message }) {
       h('h2', null, `Wishlist của ${name}`),
       items.length
         ? h('ul', null, items.map((item) => h('li', null, withLinks(item))))
-        : h('p', null, `${name} chưa ghi wishlist, bạn tự chọn quà nhé.`),
-      message && h('div', { class: 'words' },
-        h('h2', null, `Đôi lời từ ${name}`),
-        h('p', null, withLinks(message)))));
+        : h('p', null, `${name} chưa ghi wishlist, bạn tự chọn quà nhé.`)),
+    message && h('section', { class: 'wish note' },
+      h('h2', null, `Đôi lời từ ${name}`),
+      h('p', null, withLinks(message))));
 }
 
 // ---------- đăng nhập ----------
@@ -146,13 +144,12 @@ function resultCard({ name, wishlist, message }) {
 /** Admin đứng riêng, không nằm trong danh sách người chơi. */
 function loginScreen() {
   storeSeenGame(null);
-  opened = false;
   const { adminReady, players } = state;
   const empty = !players.length;
   const intro = h('div', { class: 'intro' },
     heading(BRAND),
     h('p', { class: 'soft' }, empty ? 'Chưa có danh sách người chơi, bạn quay lại sau nhé.' : 'Đăng nhập để biết bạn sẽ tặng quà cho ai.'));
-  const notReady = !adminReady && warning('Chưa đặt password Admin. Người cài web thêm ADMIN_PASSWORD vào file .env rồi khởi động lại web.');
+  const notReady = !adminReady && warning('Chưa đặt password Admin. Người cài web đặt secret ADMIN_PASSWORD trên Supabase.');
   const page = (...content) => ({ title: 'Đăng nhập', el: h('div', { class: 'page no-top' }, h('main', null, openEnvelope(h('div', { class: 'stack form' }, content), 'narrow'))) });
   if (empty && !adminReady) return page(intro, notReady);
 
@@ -178,7 +175,8 @@ function loginScreen() {
       password.control.select();
     }, async () => {
       const who = select.value === 'admin' ? { admin: true } : { id: select.value.slice('player:'.length) };
-      await api('POST', '/api/login', { json: { ...who, password: password.control.value } });
+      const { token } = await api('POST', '/api/login', { json: { ...who, password: password.control.value } });
+      localStorage.setItem(TOKEN, token);
       await goHome();
     }));
   } }, name.el, password.el, submit),
@@ -198,36 +196,8 @@ const askCard = (onRandom) => h('div', { class: 'tall' }, h('div', { class: 'sta
   h('p', null, 'Bạn chỉ random một lần. Kết quả được giữ lại cho những lần đăng nhập sau.'),
   h('button', { type: 'button', class: 'random-button', onclick: (e) => onRandom(e.currentTarget) }, 'Random')));
 
-/** Bao có hiệu ứng mở ra kết quả. Trong lúc chạy thì giữ nguyên màn hình, dữ liệu mới chờ chạy xong mới vẽ. */
-function surprise(content, options) {
-  const stage = randomStage(content, { ...options, onPhase(phase, step) {
-    if (phase === 'shuffle') sound?.play('shuffle', { rate: 1 + step * 0.06 }); // mỗi nhịp xáo cao dần lên
-    if (phase === 'open') sound?.play('open');
-  } });
-  const { game } = state; // ván chơi lúc vẽ màn hình này
-  let pause = null;
-  stopScreen = () => { stage.stop(); clearTimeout(pause); busy = false; };
-  return {
-    root: stage.root,
-    async open() {
-      const key = homeKey({ ...state, game });
-      const card = resultCard(state.result);
-      busy = true;
-      opened = true;
-      await stage.play(card);
-      shown = key;
-      card.querySelector('h1').focus({ preventScroll: true });
-      // Trò chơi vừa mở trong lúc hiệu ứng đang chạy: cho xem kết quả một lát rồi mới chuyển.
-      // Admin vừa ghép lại: tên này không còn đúng nữa, vẽ lại ngay.
-      busy = homeKey() !== shown;
-      if (busy) pause = setTimeout(() => { busy = false; showFresh(); }, state.result ? 6000 : 0);
-    },
-  };
-}
-
 /** Bao có nút Random. */
 function randomCard() {
-  opened = false;
   const slot = warningSlot();
   const card = askCard((button) => whileBusy(button, () => guard(slot.show, async () => {
     slot.show('');
@@ -242,10 +212,19 @@ function randomCard() {
     }
     state = { ...state, result };
     scrollTo({ top: 0, behavior: 'smooth' });
-    await stage.open();
+    const content = resultCard(result);
+    await stage.play(content);
+    shown = homeKey({ ...state, game });
+    content.querySelector('h1').focus({ preventScroll: true });
+    // Trò chơi vừa mở trong lúc đang random: cho xem kết quả một lát rồi mới chuyển
+    busy = homeKey() !== shown;
+    if (busy) pause = setTimeout(() => { busy = false; showFresh(); }, 6000);
   })));
   card.firstChild.append(slot.el);
-  const stage = surprise(card);
+  const stage = randomStage(card);
+  const { game } = state; // ván chơi lúc vẽ màn hình này
+  let pause = null;
+  stopScreen = () => { stage.stop(); clearTimeout(pause); busy = false; };
   return stage.root;
 }
 
@@ -258,11 +237,12 @@ function playerScreen() {
         closedEnvelope())),
     };
   }
-  const page = (envelope) => h('div', { class: 'page player' }, topBar(), h('main', null, state.game && gameBand(state.game), envelope));
-  if (!state.result) return { title: 'Random', el: page(randomCard()) };
-  if (opened) return { title: 'Kết quả', el: page(openEnvelope(resultCard(state.result))) };
-  const stage = surprise(h('div', { class: 'tall' }), { again: true });
-  return { title: 'Kết quả', el: page(stage.root), start: stage.open };
+  return {
+    title: state.result ? 'Kết quả' : 'Random',
+    el: h('div', { class: 'page player' }, topBar(), h('main', null,
+      state.game && gameBand(state.game),
+      state.result ? openEnvelope(resultCard(state.result)) : randomCard())),
+  };
 }
 
 // ---------- admin ----------
@@ -315,8 +295,8 @@ function adminScreen() {
           state.paired && h('a', { class: 'button', href: '#danh-sach' }, 'Xem danh sách tặng - nhận'),
           state.paired && h('button', { type: 'button', class: 'button-line', onclick: () => againDialog(pair(true)) }, 'Ghép lại'),
           h('button', { type: 'button', class: state.total ? 'button-line' : 'button wide', onclick: picker.open }, 'Import Excel'),
-          !state.total && h('a', { class: 'link', href: '/api/template', download: 'mau-danh-sach.xlsx' }, 'Tải file mẫu'),
-          h('button', { type: 'button', class: 'link', onclick: passwordDialog }, 'Đổi password Admin'),
+          !state.total && h('button', { type: 'button', class: 'link', onclick: downloadTemplate }, 'Tải file mẫu'),
+          h('button', { type: 'button', class: 'link', onclick: passwordDialog }, 'Đổi password'),
           picker.input),
         slot.el,
         state.paired && h('section', { class: 'game-start', 'aria-labelledby': 'game-title' },
@@ -339,38 +319,6 @@ function openDialog(props, ...children) {
 
 const openedDialog = () => document.querySelector('dialog[open]');
 
-function passwordDialog() {
-  const input = (id, label, autocomplete) => field({ id, label, control: h('input', { class: 'input', type: 'password', autocomplete }) });
-  const current = input('current-password', 'Password hiện tại', 'current-password');
-  const next = input('next-password', 'Password mới, ít nhất 8 ký tự', 'new-password');
-  const again = input('next-password-again', 'Nhập lại password mới', 'new-password');
-  const slot = warningSlot();
-  const submit = h('button', { class: 'button' }, 'Đổi password');
-
-  const dialog = openDialog({ 'aria-labelledby': 'password-title' }, h('form', { class: 'inside', novalidate: true, onsubmit: (e) => {
-    e.preventDefault();
-    slot.show('');
-    for (const f of [current, next, again]) f.error('');
-    if (!current.control.value) return current.error('Bạn nhập password hiện tại nhé');
-    if (next.control.value.trim().length < 8) return next.error('Password mới cần ít nhất 8 ký tự');
-    if (again.control.value !== next.control.value) return again.error('Hai lần nhập password mới chưa giống nhau');
-    whileBusy(submit, () => guard((text, err) => {
-      const at = { current, next }[err.data.field];
-      if (at) at.error(text); else slot.show(text);
-    }, async () => {
-      await api('POST', '/api/admin/password', { json: { current: current.control.value, next: next.control.value } });
-      dialog.close();
-      notice = 'Đã đổi password Admin.';
-      await goHome();
-    }));
-  } },
-    h('div', { class: 'text' },
-      h('h2', { id: 'password-title' }, 'Đổi password Admin'),
-      h('p', null, 'Đổi xong, các máy khác đang đăng nhập Admin sẽ bị đăng xuất.')),
-    current.el, next.el, again.el, slot.el,
-    h('div', { class: 'buttons' }, submit, h('button', { type: 'button', class: 'button-line', onclick: () => dialog.close() }, 'Giữ password cũ'))));
-}
-
 function againDialog(pairAgain) {
   const seen = state.viewed ? `${state.viewed} người đã xem kết quả.` : 'Chưa ai xem kết quả.';
   const dialog = openDialog({ 'aria-labelledby': 'again-title' }, h('div', { class: 'inside' },
@@ -384,6 +332,36 @@ function againDialog(pairAgain) {
         await pairAgain(button);
       } }, 'Ghép lại'),
       h('button', { type: 'button', class: 'button-line', autofocus: true, onclick: () => dialog.close() }, 'Giữ kết quả cũ'))));
+}
+
+function passwordDialog() {
+  const input = (id, label, autocomplete) => field({ id, label, control: h('input', { class: 'input', type: 'password', autocomplete }) });
+  const current = input('current-password', 'Password hiện tại', 'current-password');
+  const next = input('new-password', 'Password mới (ít nhất 8 ký tự)', 'new-password');
+  const again = input('repeat-password', 'Nhập lại password mới', 'new-password');
+  const problem = warningSlot();
+  const submit = h('button', { class: 'button' }, 'Đổi password');
+
+  const dialog = openDialog({ 'aria-labelledby': 'password-title' }, h('form', { class: 'inside', novalidate: true, onsubmit: (e) => {
+    e.preventDefault();
+    for (const f of [current, next, again]) f.error('');
+    problem.show('');
+    if (!current.control.value) return current.error('Bạn nhập password hiện tại nhé');
+    if (next.control.value.trim().length < 8) return next.error('Password mới cần ít nhất 8 ký tự');
+    if (again.control.value !== next.control.value) return again.error('Hai lần nhập chưa giống nhau');
+    whileBusy(submit, () => guard((text, err) => {
+      const wrong = { current, next }[err.data.field];
+      if (wrong) wrong.error(text); else problem.show(text);
+    }, async () => {
+      await api('POST', '/api/admin/password', { json: { current: current.control.value, next: next.control.value } });
+      dialog.close();
+      notice = 'Đã đổi password Admin.';
+      await goHome();
+    }));
+  } },
+  h('div', { class: 'text' }, h('h2', { id: 'password-title' }, 'Đổi password Admin')),
+  current.el, next.el, again.el, problem.el,
+  h('div', { class: 'buttons' }, submit, h('button', { type: 'button', class: 'button-line', onclick: () => dialog.close() }, 'Hủy'))));
 }
 
 function stuckDialog({ reasons: [why, how], kept }) {
@@ -409,7 +387,7 @@ async function pairsScreen() {
     el: h('div', { class: 'paper slim' },
       h('div', { class: 'bar' }, h('div', { class: 'bar-in' },
         h('a', { href: '#' }, 'Về trang chính'),
-        h('span', { class: 'who' }, state.name), sound?.soundButton()), barFlap()),
+        h('span', { class: 'who' }, state.name)), barFlap()),
       h('main', null,
         h('div', { class: 'heading' },
           heading('Danh sách ', h('span', { class: 'keep' }, 'tặng - nhận')),
@@ -480,7 +458,7 @@ function previewScreen() {
     el: h('div', { class: 'paper' },
       h('div', { class: 'bar' }, h('div', { class: 'bar-in' },
         h('a', { class: 'brand', href: '#' }, BRAND),
-        h('span', { class: 'who' }, state.name), sound?.soundButton()), barFlap()),
+        h('span', { class: 'who' }, state.name)), barFlap()),
       h('main', null, content[0], slot.el, content.slice(1), picker.input)),
   };
 }
@@ -520,7 +498,7 @@ function firstView({ total, rows }, confirm, chooseAgain) {
 function rowsSection(title, rows, limit) {
   const line = (r) => h('tr', null,
     h('td', null, r.line), h('td', null, r.id), h('th', { scope: 'row' }, r.name), h('td', null, 'Đã có'),
-    h('td', { class: 'free' }, r.wishlist), h('td', { class: 'free' }, r.message), h('td', null, r.receiverIds));
+    h('td', { class: 'free' }, r.wishlist), h('td', null, r.receiverIds), h('td', { class: 'free' }, r.message));
   const body = h('tbody', null, rows.slice(0, limit).map(line));
   const rest = rows.slice(limit);
   const more = rest.length > 0 && h('button', { type: 'button', class: 'link', onclick: () => {
@@ -530,7 +508,7 @@ function rowsSection(title, rows, limit) {
   return h('section', null,
     h('h2', null, title),
     h('div', { class: 'scroll' }, h('table', { class: 'table wide-table' },
-      headRow('Dòng', 'id', 'name', 'password', 'wishlist', 'đôi lời', 'receiver_ids'), body)),
+      headRow('Dòng', 'id', 'name', 'password', 'wishlist', 'receiver_ids', 'message'), body)),
     more);
 }
 
@@ -563,13 +541,20 @@ function changeView({ total, changes, paired, viewed, deletesResults, deletesGam
 
 // ---------- chuyển màn hình ----------
 
+async function downloadTemplate() {
+  const res = await fetch(`${API}/api/template`).catch(() => null);
+  if (!res?.ok) return alert('Không tải được file mẫu, bạn thử lại nhé.');
+  const url = URL.createObjectURL(await res.blob());
+  h('a', { href: url, download: 'mau-danh-sach.xlsx' }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 async function goHome() {
   if (location.hash) history.pushState(null, '', location.pathname);
   await load();
 }
 
 async function load() {
-  clearTimeout(retry);
   try {
     take(await api('GET', '/api/state'));
     if (mustSeeGame()) return openGame();
@@ -612,7 +597,6 @@ async function render(make = pickScreen, { quiet = false } = {}) {
     app.querySelector('h1')?.focus({ preventScroll: true });
   }
   connect();
-  screen.start?.();
 }
 
 function showFailure(text) {
@@ -645,7 +629,6 @@ const actions = gameActions({
 });
 
 function playScreen() {
-  opened = true; // từ trò chơi quay về xem kết quả thì hiện ngay, không bắt chờ giữa ván
   storeSeenGame(state.game.id);
   syncUi(ui, state);
   return { ...gameScreen(state, ui, actions, topBar('game')), update: drawGame };
@@ -695,10 +678,7 @@ function openGame() {
 /** Nhận dữ liệu mới, bỏ qua dữ liệu cũ tới trễ. */
 function take(fresh) {
   if (fresh.rev < state?.rev) return false;
-  const before = state?.game;
   state = fresh;
-  sound?.follow(state.view === 'home');
-  for (const name of gameSounds(before, state.game)) sound?.play(name);
   if (fresh.game?.phase === 'play') clockEnd = performance.now() + fresh.game.remaining;
   return true;
 }
@@ -745,26 +725,29 @@ function setOffline(offline) {
   drawGame();
 }
 
-/** Giữ một kết nối để nhận dữ liệu ngay khi có thay đổi. `again` để nối lại từ đầu. */
+/** Hỏi máy chủ định kỳ để nhận thay đổi. `again` để hỏi ngay. */
 function connect(again = false) {
-  if (state?.view !== 'home' || again) { live?.close(); live = null; }
+  if (state?.view !== 'home' || again) { clearTimeout(live?.timer); live = null; }
   if (state?.view !== 'home' || live) return;
-  const source = new EventSource('/api/events');
-  live = source;
-  source.onmessage = (e) => { setOffline(false); receive(JSON.parse(e.data)); };
-  source.onerror = () => {
-    if (live !== source) return;
-    setOffline(true);
-    // Trình duyệt tự nối lại khi mất mạng. Nếu nó bỏ cuộc, ví dụ vì hết phiên đăng nhập, thì tự hỏi lại máy chủ.
-    if (source.readyState !== EventSource.CLOSED) return;
-    live = null;
-    askAgain();
+  const poll = {};
+  live = poll;
+  const run = async () => {
+    if (!document.hidden) {
+      try {
+        const fresh = await api('GET', '/api/state');
+        if (live !== poll) return;
+        setOffline(false);
+        // Không có gì đổi thì chỉ chỉnh lại đồng hồ, khỏi vẽ lại màn hình
+        if (fresh.view === 'home' && fresh.rev === state?.rev) take(fresh); else receive(fresh);
+      } catch (e) {
+        if (!(e instanceof ApiError)) throw e;
+        if (live !== poll) return;
+        setOffline(true);
+      }
+    }
+    if (live === poll && state?.view === 'home') poll.timer = setTimeout(run, state.game?.phase === 'play' ? 1500 : 3000);
   };
-}
-
-function askAgain() {
-  clearTimeout(retry);
-  retry = setTimeout(async () => { if (await refresh()) connect(); else askAgain(); }, 2000);
+  poll.timer = setTimeout(run, again ? 0 : 1500);
 }
 
 addEventListener('hashchange', load);
