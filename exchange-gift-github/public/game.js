@@ -137,7 +137,8 @@ function adminStrip({ game }, ui, actions) {
         game.phase === 'done' && h('a', { class: 'button', href: '#danh-sach' }, 'Xem danh sách tặng - nhận'),
         game.phase === 'order' && h('button', { type: 'button', class: 'button-line', disabled: ui.sending, onclick: () => actions.send('/api/game/order') }, 'Random lại'),
         h('button', { type: 'button', class: strong ? 'button' : 'button-line', disabled: ui.sending || tooFew, onclick }, label),
-        game.phase !== 'done' && h('button', { type: 'button', class: 'button-line', disabled: ui.sending, onclick: actions.askRestart }, 'Bắt đầu lại'))),
+        game.phase !== 'done' && h('button', { type: 'button', class: 'button-line', disabled: ui.sending, onclick: actions.askRestart }, 'Bắt đầu lại'),
+        h('button', { type: 'button', class: 'button-line', disabled: ui.sending, onclick: actions.askClose }, 'Đóng trò chơi'))),
     game.phase === 'order' && h('ol', { class: 'whole-order' }, game.order.map((name, i) => h('li', null, h('b', null, i + 1), h('span', null, name)))));
 }
 
@@ -347,6 +348,12 @@ export function gameActions({ ui, getState, redraw, send, openDialog, seconds })
       const { id } = getState().game;
       ask('Bắt đầu lại ván này?', 'Ma trận, các món đã ăn và bảng xếp hạng của ván này bị xóa. Mọi người phải xếp ma trận lại. Kết quả ghép cặp vẫn giữ nguyên.',
         'Bắt đầu lại', 'Chơi tiếp', () => send('/api/game/start', { restart: id }));
+    },
+
+    askClose() {
+      const { id, phase } = getState().game;
+      ask('Đóng trò chơi?', `Trò chơi biến mất khỏi màn hình của mọi người cho tới khi bạn bấm "Bắt đầu trò chơi". ${phase === 'done' ? 'Bảng xếp hạng và thứ tự đổi quà bị xóa.' : 'Ván đang chơi bị xóa.'} Kết quả ghép cặp vẫn giữ nguyên.`,
+        'Đóng trò chơi', 'Giữ lại', () => send('/api/game/close', { id }));
     },
 
     askNew: () => ask('Chơi ván mới?', 'Bảng xếp hạng hiện tại bị xóa. Thứ tự đổi quà tính theo ván mới.', 'Chơi ván mới', 'Giữ kết quả', () => send('/api/game/start', { again: true })),

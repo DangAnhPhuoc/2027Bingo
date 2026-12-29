@@ -242,6 +242,12 @@ function createRoutes(store, adminPassword, turnMs) {
       return newGame();
     }),
 
+    /** Ẩn trò chơi khỏi mọi người cho tới khi admin bấm bắt đầu lần nữa. `id` là ván admin đang thấy. */
+    'POST /api/game/close': play(needAdmin, (game, me, { id }) => {
+      if (!game || game.id !== id) fail(409, 'Trò chơi vừa chuyển sang ván khác.');
+      return null;
+    }),
+
     'POST /api/game/confirm': play(needPlayer, (game, me, { board }) => {
       needPhase(game, 'arrange');
       if (!isBoard(board)) fail(400, 'Ma trận cần đủ 25 món khác nhau.');

@@ -170,11 +170,6 @@ export function randomStage(content) {
     root,
     /** Chạy hiệu ứng rồi hiện `result` trên thẻ. Xong khi hiệu ứng kết thúc. */
     play(result) {
-      if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        body.replaceChildren(result);
-        show('done', 6);
-        return Promise.resolve();
-      }
       const height = root.offsetHeight;
       return new Promise((resolve) => {
         timers = TIMELINE.map(([time, phase, step]) => setTimeout(() => {

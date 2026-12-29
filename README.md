@@ -52,6 +52,8 @@ Admin chỉ quản lý, không đổi quà và không chơi. Admin muốn chơi 
 
    Muốn chơi lại từ đầu giữa ván thì bấm **Bắt đầu lại**. Mọi người xếp ma trận lại, kết quả ghép cặp vẫn giữ nguyên.
 
+   Muốn ẩn trò chơi khỏi mọi người thì bấm **Đóng trò chơi**. Trò chơi chỉ hiện lại khi bạn bấm **Bắt đầu trò chơi**.
+
 Lưu ý:
 
 - Muốn thêm hoặc bớt người thì sửa file Excel rồi import lại, file mới thay cả danh sách. Việc này xóa kết quả ghép cặp và trò chơi, web hỏi trước khi xóa.

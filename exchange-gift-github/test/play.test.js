@@ -210,6 +210,19 @@ test('admin bắt đầu lại giữa ván: xoá ván đang chơi, giữ kết q
   assert.equal((await admin.post('/api/game/start', { restart: id })).status, 409, 'bấm hai lần không mở thêm ván');
 });
 
+test('admin đóng trò chơi: không ai thấy trò chơi cho tới khi bắt đầu lại', async () => {
+  const [an] = players;
+  const { id } = saved().game;
+  const { pairing } = saved();
+  assert.equal((await an.post('/api/game/close', { id })).status, 403, 'player không đóng được');
+  assert.equal((await admin.post('/api/game/close', { id: 'van-cu' })).status, 409);
+  const res = await admin.post('/api/game/close', { id });
+  assert.deepEqual([res.status, res.data.game], [200, null]);
+  assert.equal((await an.get('/api/state')).data.game, null);
+  assert.deepEqual([saved().game, saved().pairing], [null, pairing]);
+  assert.equal((await admin.post('/api/game/start')).status, 200);
+});
+
 test('import lại: chỉ đổi wishlist thì giữ ván chơi, đổi danh sách người thì xóa', async () => {
   const { id } = saved().game;
   const wishlist = workbook(sampleRows({ edit: (r) => (r[0] === 'P05' ? r.with(3, 'Sách') : r) }));
